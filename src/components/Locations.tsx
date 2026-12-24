@@ -1,16 +1,15 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { Map as MLMap, Marker as MLMarker, LngLatBoundsLike } from "maplibre-gl";
 import { bars } from "@/lib/data";
 import { barStatus, karachiNow, type KarachiNow } from "@/lib/hours";
 import { gsap, useGSAP } from "@/lib/gsap";
 
-const PAPER = "#efe8dd";
+const LAND = "#1d2850";
 
-/** Recolour OpenFreeMap "Liberty" into the site's palette: paper land, sage parks, quiet water, ivory 3D buildings. */
+/** Recolour OpenFreeMap "Liberty" as the city after dark: blue land, lit roads, warm pins. */
 function paintMap(map: MLMap) {
   const paint = (id: string, prop: string, value: unknown) => {
     try {
@@ -25,22 +24,22 @@ function paintMap(map: MLMap) {
   for (const layer of map.getStyle().layers ?? []) {
     const id = layer.id;
     if (layer.type === "raster") hide(id);
-    else if (layer.type === "background") paint(id, "background-color", PAPER);
-    else if (layer.type === "fill" && id === "water") paint(id, "fill-color", "#c9d2cd");
-    else if (layer.type === "line" && id.startsWith("waterway")) paint(id, "line-color", "#bcc7c2");
+    else if (layer.type === "background") paint(id, "background-color", LAND);
+    else if (layer.type === "fill" && id === "water") paint(id, "fill-color", "#141c3d");
+    else if (layer.type === "line" && id.startsWith("waterway")) paint(id, "line-color", "#141c3d");
     else if (layer.type === "fill" && /park|wood|grass|wetland|pitch/.test(id)) {
-      paint(id, "fill-color", "#dde0cd");
+      paint(id, "fill-color", "#22385a");
       paint(id, "fill-opacity", 1);
     } else if (layer.type === "line" && id === "park_outline") hide(id);
-    else if (layer.type === "fill" && /landuse|landcover|aeroway|road_area/.test(id)) paint(id, "fill-color", "#ebe4d8");
-    else if (layer.type === "fill" && id === "building") paint(id, "fill-color", "#e3dbce");
+    else if (layer.type === "fill" && /landuse|landcover|aeroway|road_area/.test(id)) paint(id, "fill-color", "#202c57");
+    else if (layer.type === "fill" && id === "building") paint(id, "fill-color", "#28356a");
     else if (layer.type === "fill-extrusion") {
-      paint(id, "fill-extrusion-color", "#f1ece3");
+      paint(id, "fill-extrusion-color", "#33427d");
       paint(id, "fill-extrusion-opacity", 0.92);
-    } else if (layer.type === "line" && /casing/.test(id)) paint(id, "line-color", "#ddd3c4");
-    else if (layer.type === "line" && /rail|hatching/.test(id)) paint(id, "line-color", "#d5cbbd");
-    else if (layer.type === "line" && /motorway|trunk|primary/.test(id)) paint(id, "line-color", "#ffffff");
-    else if (layer.type === "line" && /road|bridge|tunnel/.test(id)) paint(id, "line-color", "#f8f4ee");
+    } else if (layer.type === "line" && /casing/.test(id)) paint(id, "line-color", "#1d2850");
+    else if (layer.type === "line" && /rail|hatching/.test(id)) paint(id, "line-color", "#33406f");
+    else if (layer.type === "line" && /motorway|trunk|primary/.test(id)) paint(id, "line-color", "#8f86a6");
+    else if (layer.type === "line" && /road|bridge|tunnel/.test(id)) paint(id, "line-color", "#46548c");
     else if (layer.type === "line" && /boundary/.test(id)) hide(id);
     else if (layer.type === "symbol") {
       if (/poi|shield|arrow|airport|path|minor/.test(id)) {
@@ -51,13 +50,13 @@ function paintMap(map: MLMap) {
       try {
         map.setLayoutProperty(id, "text-field", ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]]);
       } catch {}
-      paint(id, "text-color", "#857b70");
-      paint(id, "text-halo-color", PAPER);
+      paint(id, "text-color", "#c9d0ea");
+      paint(id, "text-halo-color", LAND);
       paint(id, "text-halo-width", 1.4);
     }
   }
-  map.setLight({ anchor: "viewport", color: "#ffffff", intensity: 0.32, position: [1.4, 200, 40] });
-  map.setSky({ "sky-color": "#f3eee5", "horizon-color": "#efe8dd", "fog-color": "#f3eee5", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.4 });
+  map.setLight({ anchor: "viewport", color: "#dfe6ff", intensity: 0.3, position: [1.4, 200, 40] });
+  map.setSky({ "sky-color": "#161d3a", "horizon-color": "#28356a", "fog-color": "#1d2850", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.8, "fog-ground-blend": 0.4 });
 }
 
 function pin(name: string, index: number) {
@@ -163,8 +162,12 @@ export default function Locations() {
     if (!m || !ready) return;
     if (orbit.current) cancelAnimationFrame(orbit.current);
     orbit.current = null;
+    const inView = () => {
+      const r = root.current?.getBoundingClientRect();
+      return !!r && r.top < window.innerHeight && r.bottom > 0;
+    };
     markers.current.forEach((mk, i) => mk.getElement().toggleAttribute("data-active", i === active));
-    const padding = wide ? { top: 80, bottom: 80, left: 460, right: 80 } : { top: 60, bottom: 60, left: 40, right: 40 };
+    const padding = wide ? { top: 80, bottom: 80, left: 460, right: 80 } : { top: 90, bottom: 130, left: 40, right: 40 };
     if (active === null) {
       const lngs = bars.map((b) => b.lng);
       const lats = bars.map((b) => b.lat);
@@ -172,7 +175,7 @@ export default function Locations() {
         [Math.min(...lngs), Math.min(...lats)],
         [Math.max(...lngs), Math.max(...lats)],
       ];
-      m.fitBounds(bounds, { padding, pitch: 45, bearing: -18, duration: 2200, essential: true });
+      m.fitBounds(bounds, { padding, pitch: 45, bearing: -18, duration: inView() ? 2200 : 0, essential: true });
       return;
     }
     const b = bars[active];
@@ -192,7 +195,7 @@ export default function Locations() {
       const step = (t: number) => {
         const dt = t - last;
         last = t;
-        m.setBearing(m.getBearing() + dt * 0.0035);
+        if (inView()) m.setBearing(m.getBearing() + dt * 0.0035);
         orbit.current = requestAnimationFrame(step);
       };
       orbit.current = requestAnimationFrame(step);
@@ -220,21 +223,18 @@ export default function Locations() {
   const st = (i: number) => (now ? barStatus(bars[i], now) : null);
 
   return (
-    <section ref={root} id="locations" className="relative bg-linen lg:h-svh lg:min-h-[720px]">
+    <section ref={root} id="locations" data-wall="#1d2850" data-ink="light" className="relative bg-night text-pale lg:h-svh lg:min-h-[720px]">
       <div className="relative h-[62svh] lg:absolute lg:inset-0 lg:h-auto">
-        <div className="absolute inset-0">
+        <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}>
           <div ref={mapEl} className="h-full w-full" />
         </div>
-        {/* Soft fade into the page at the edges */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-ivory to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-linen to-transparent" />
         {active !== null && (
           <button
             type="button"
             onClick={() => setActive(null)}
-            className="absolute right-4 top-20 z-10 bg-ivory/90 px-4 py-2 text-[13px] shadow-[0_8px_24px_-12px_rgba(27,25,22,0.4)] backdrop-blur hover:bg-ivory lg:right-8 lg:top-24"
+            className="absolute right-4 top-20 z-10 rounded-full bg-cup px-5 py-2.5 text-[16px] font-medium text-ink hover:bg-white lg:right-8 lg:top-24"
           >
-            ← All three bars
+            Show all three
           </button>
         )}
       </div>
@@ -242,60 +242,45 @@ export default function Locations() {
       <div className="gutter relative z-10 -mt-16 pb-16 lg:pointer-events-none lg:absolute lg:inset-y-0 lg:left-0 lg:mt-0 lg:flex lg:items-center lg:pb-0">
         <div
           data-loc-panel
-          className="pointer-events-auto w-full bg-ivory p-6 shadow-[0_30px_80px_-30px_rgba(27,25,22,0.45)] sm:p-8 lg:w-[400px]"
+          className="pointer-events-auto w-full rounded-[28px] bg-dusk p-6 text-ink sm:p-8 lg:w-[420px]"
         >
-          <h2 className="display text-[clamp(2.2rem,3.4vw,3.2rem)]">
-            Find us in <span className="text-oxblood">Lahore.</span>
-          </h2>
-          <p className="mt-3 text-[14px] leading-[1.6] text-ink/60">Three bars across Gulberg and DHA. Pick one and we&apos;ll take you there.</p>
+          <h2 className="display text-[clamp(2.4rem,3.6vw,3.4rem)]">Three bars in Lahore.</h2>
+          <p className="mt-3 text-[17px] leading-[1.45]">Pick one and we’ll fly you there.</p>
 
           <ul className="mt-6">
             {bars.map((bar, i) => {
               const s = st(i);
               const on = active === i;
               return (
-                <li key={bar.id} className="border-t border-ink/12 last:border-b">
+                <li key={bar.id} className="border-t border-ink/20">
                   <button type="button" onClick={() => setActive(on ? null : i)} aria-pressed={on} className="group flex w-full items-center gap-4 py-4 text-left">
                     <span
-                      className={`grid size-7 shrink-0 place-items-center rounded-full text-[12px] font-medium transition-colors ${
-                        on ? "bg-oxblood text-ivory" : "bg-ink/[0.06] text-ink group-hover:bg-oxblood group-hover:text-ivory"
+                      className={`grid size-8 shrink-0 place-items-center rounded-full text-[15px] font-semibold transition-colors ${
+                        on ? "bg-ink text-cup" : "bg-[#ffd9a0] group-hover:bg-ink group-hover:text-cup"
                       }`}
                     >
                       {i + 1}
                     </span>
                     <span className="flex-1">
-                      <span className="display block text-[20px] tracking-[-0.03em]">{bar.name}</span>
-                      <span className="mt-0.5 flex items-center gap-2 text-[12.5px] text-ink/55">
-                        {s && <span className={`size-1.5 rounded-full ${s.open ? "bg-live" : "bg-ink/30"}`} />}
-                        {bar.area} · {s ? s.text : bar.hoursLabel}
+                      <span className="block text-[21px] font-semibold tracking-[-0.03em]">{bar.name}</span>
+                      <span className="mt-0.5 block text-[16px]">
+                        {bar.area}. {s ? s.text : bar.hoursLabel}
                       </span>
-                    </span>
-                    <span className={`text-ink/40 transition-transform duration-500 ${on ? "rotate-90 text-oxblood" : "group-hover:translate-x-1"}`} aria-hidden>
-                      →
                     </span>
                   </button>
                   <div className={`grid transition-[grid-template-rows] duration-700 ease-[var(--ease-out-expo)] ${on ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
                     <div className="overflow-hidden">
                       <div className="pb-5">
-                        <div className="relative aspect-[16/9] overflow-hidden">
-                          <Image src={bar.img} alt={`${bar.name}, ${bar.area}`} fill sizes="400px" className="object-cover" />
-                        </div>
-                        <p className="mt-4 text-[14px] leading-[1.6] text-ink-soft">{bar.note}</p>
-                        <p className="mt-2 text-[13px] text-ink/50">{bar.address}</p>
+                        <p className="text-[16px] leading-[1.5]">{bar.note}</p>
+                        <p className="mt-2 text-[16px]">{bar.address}</p>
                         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                          <span className="flex flex-wrap gap-1.5">
-                            {bar.good.map((g) => (
-                              <span key={g} className="bg-ink/[0.05] px-2.5 py-1 text-[12px]">
-                                {g}
-                              </span>
-                            ))}
-                          </span>
+                          <span className="text-[16px] font-medium">{bar.good.join(", ")}</span>
                           <a
                             href={`https://www.google.com/maps/dir/?api=1&destination=${bar.lat},${bar.lng}`}
                             target="_blank"
                             rel="noreferrer"
                             tabIndex={on ? 0 : -1}
-                            className="bg-ink px-4 py-2 text-[13px] text-ivory transition-colors hover:bg-oxblood"
+                            className="pill pill--full"
                           >
                             Directions
                           </a>
@@ -308,7 +293,7 @@ export default function Locations() {
             })}
           </ul>
           {!b && now && (
-            <p className="mt-5 text-[13px] text-ink/50">
+            <p className="mt-5 text-[16px]">
               It&apos;s {now.label} in Lahore. {bars.filter((x) => barStatus(x, now).open).length} of 3 bars are open.
             </p>
           )}

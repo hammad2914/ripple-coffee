@@ -1,50 +1,62 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { gsap, ScrollTrigger, useGSAP } from "@/lib/gsap";
+import { useEffect, useRef } from "react";
 
 const links = [
   { href: "#menu", label: "Menu" },
-  { href: "#journey", label: "The roast" },
   { href: "#beans", label: "Beans" },
-  { href: "#locations", label: "Bars" },
+  { href: "#locations", label: "Our bars" },
 ];
 
+/** Takes the wall and ink colour of whichever section is behind it. Sections say theirs with data-wall and data-ink. */
+// data-wall-end: the wall fades to this colour by the bottom. data-open: nothing to hide while the section fills the screen.
 export default function Nav() {
   const root = useRef<HTMLElement>(null);
-  const [scrolled, setScrolled] = useState(false);
 
-  useGSAP(
-    () => {
-      gsap.from(root.current, { yPercent: -100, duration: 1.1, ease: "expo.out", delay: 0.2 });
-      // Based on scroll position, not a start/end window, so it stays on at the very bottom too
-      ScrollTrigger.create({ start: 0, end: "max", onUpdate: (s) => setScrolled(s.scroll() > 40) });
-    },
-    { scope: root },
-  );
+  useEffect(() => {
+    const el = root.current!;
+    const walls = [...document.querySelectorAll<HTMLElement>("[data-wall]")];
+    let raf = 0;
+    const match = () => {
+      raf = 0;
+      const line = el.offsetHeight / 2;
+      const under = walls.findLast((w) => w.getBoundingClientRect().top <= line) ?? walls[0];
+      if (!under) return;
+      const { wall, wallEnd, open } = under.dataset;
+      const box = under.getBoundingClientRect();
+      const through = Math.round(((line - box.top) / box.height) * 100);
+      if (wall === "clear" || (open !== undefined && box.top > -2)) el.style.backgroundColor = "transparent";
+      else el.style.backgroundColor = wallEnd ? `color-mix(in srgb, ${wall}, ${wallEnd} ${through}%)` : wall!;
+      el.style.color = under.dataset.ink === "light" ? "var(--color-pale)" : "var(--color-ink)";
+    };
+    const soon = () => {
+      raf ||= requestAnimationFrame(match);
+    };
+    soon();
+    window.addEventListener("scroll", soon, { passive: true });
+    window.addEventListener("resize", soon);
+    const mo = new MutationObserver(soon);
+    walls.forEach((w) => mo.observe(w, { attributeFilter: ["data-wall", "data-ink"] }));
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", soon);
+      window.removeEventListener("resize", soon);
+      mo.disconnect();
+    };
+  }, []);
 
   return (
-    <header
-      ref={root}
-      className={`fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow] duration-500 ${
-        scrolled ? "bg-ivory/85 shadow-[0_1px_0_rgba(27,25,22,0.08)] backdrop-blur-lg" : ""
-      }`}
-    >
-      <div className="gutter relative flex h-16 items-center justify-between">
-        <nav className="flex gap-7 text-[13px]" aria-label="Main">
-          {links.map((l) => (
-            <a key={l.href} href={l.href} className="hidden text-ink/70 transition-colors hover:text-ink sm:inline">
-              {l.label}
-            </a>
-          ))}
-        </nav>
-        <a href="#top" className="display absolute left-1/2 -translate-x-1/2 text-[17px] font-semibold tracking-[0.32em]" aria-label="Ripple Coffee Co., back to top">
-          RIPPLE
+    <header ref={root} className="fixed inset-x-0 top-0 z-50 transition-colors duration-500">
+      <nav className="gutter flex h-[72px] items-center gap-[18px] text-[16px] sm:gap-8" aria-label="Main">
+        <a href="#top" className="mr-auto text-[23px] font-semibold tracking-[-0.03em]" aria-label="Ripple, back to the top">
+          Ripple
         </a>
-        <a href="#locations" className="bg-ink px-4 py-2 text-[13px] text-ivory transition-colors hover:bg-oxblood">
-          Find a bar
-        </a>
-      </div>
+        {links.map((l) => (
+          <a key={l.href} href={l.href} className="underline-offset-[5px] hover:underline">
+            {l.label}
+          </a>
+        ))}
+      </nav>
     </header>
   );
 }

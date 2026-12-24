@@ -1,17 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { bars, brand } from "@/lib/data";
 import { barStatus, karachiNow, type KarachiNow } from "@/lib/hours";
-import BeanSpill from "./BeanSpill";
-
-const explore = [
-  { href: "#menu", label: "Menu" },
-  { href: "#journey", label: "The roast" },
-  { href: "#beans", label: "Beans" },
-  { href: "#gallery", label: "Gallery" },
-  { href: "#locations", label: "Map" },
-];
+import Steam from "./Steam";
 
 const clock = (m: number) => {
   const mm = ((m % 1440) + 1440) % 1440;
@@ -32,14 +24,12 @@ function liveLine(now: KarachiNow) {
   const byClose = [...open].sort((a, b) => a.close - b.close);
   const last = byClose[byClose.length - 1];
   const first = byClose[0];
-  if (open.length === 1) return `It's ${now.label} here. Only ${last.name} is still pouring, until ${clock(last.close)}.`;
+  if (open.length === 1) return `It’s ${now.label} here. Only ${last.name} is still pouring, until ${clock(last.close)}.`;
   const soon = first.close - t <= 90 ? ` ${first.name} closes first, at ${clock(first.close)}.` : "";
-  return `It's ${now.label} here. ${open.length === bars.length ? "All three bars are" : `${open.length} bars are`} open, ${last.name} until ${clock(last.close)}.${soon}`;
+  return `It’s ${now.label} here. ${open.length === bars.length ? "All three bars are" : `${open.length} bars are`} open, ${last.name} until ${clock(last.close)}.${soon}`;
 }
 
-
 export default function Footer() {
-  const root = useRef<HTMLElement>(null);
   const [now, setNow] = useState<KarachiNow | null>(null);
   const [email, setEmail] = useState("");
 
@@ -65,74 +55,42 @@ export default function Footer() {
   const validEmail = /\S+@\S+\.\S+/.test(email);
 
   return (
-    <footer ref={root} className="relative overflow-hidden bg-ink text-ivory">
-      <BeanSpill />
-
-      <div className="gutter relative pb-10 pt-24 md:pt-32">
-        <h2 className="display text-[clamp(2.8rem,6vw,6rem)]">
-          See you at <span className="text-[#c98b80]">the bar.</span>
-        </h2>
-        <p className="mt-6 min-h-[1.7em] max-w-2xl text-[17px] leading-[1.6] text-ivory/70" aria-live="polite">
-          {now ? liveLine(now) : " "}
+    <footer className="bg-midnight text-pale">
+      <Steam />
+      <div data-wall="#161d3a" data-ink="light" className="gutter pb-10 pt-20">
+        <p className="display max-w-[17em] text-[clamp(1.9rem,3.6vw,3.3rem)] leading-[1.08]" aria-live="polite">
+          {now ? liveLine(now) : " "}
         </p>
 
-        <div className="mt-16 grid gap-12 border-t border-ivory/12 pt-12 md:mt-24 md:grid-cols-[1.2fr_0.7fr_0.9fr_1.3fr] md:gap-10">
-          <div>
-            <p className="text-[12px] text-ivory/40">Bars</p>
-            <ul className="mt-4 space-y-4">
-              {bars.map((b, i) => {
-                const s = now ? barStatus(b, now) : null;
-                return (
-                  <li key={b.id}>
-                    <button type="button" onClick={() => showBar(i)} className="group text-left">
-                      <span className="flex items-center gap-2.5 text-[15px]">
-                        <span className={`size-1.5 rounded-full ${s?.open ? "bg-[#7fcf95]" : "bg-ivory/30"}`} />
-                        <span className="transition-colors group-hover:text-[#c98b80]">{b.name}</span>
-                        <span className="text-ivory/30 transition-transform duration-500 group-hover:translate-x-1">→</span>
-                      </span>
-                      <span className="mt-0.5 block pl-4 text-[13px] text-ivory/45">
-                        {b.area} · {b.hoursLabel}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+        <div className="mt-16 grid gap-12 text-[17px] leading-[1.5] md:grid-cols-[1fr_1fr_1.2fr] md:gap-10">
+          <ul className="space-y-4">
+            {bars.map((b, i) => (
+              <li key={b.id}>
+                <button type="button" onClick={() => showBar(i)} className="group cursor-pointer text-left">
+                  <span className="block font-semibold underline-offset-[5px] group-hover:underline">{b.name}</span>
+                  {b.hoursLabel.replace("–", "to")}
+                </button>
+              </li>
+            ))}
+          </ul>
 
-          <div>
-            <p className="text-[12px] text-ivory/40">Explore</p>
-            <ul className="mt-4 space-y-2.5 text-[15px]">
-              {explore.map((x) => (
-                <li key={x.href}>
-                  <a href={x.href} className="text-ivory/80 transition-colors hover:text-ivory">
-                    {x.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <p className="text-[12px] text-ivory/40">Say hello</p>
-            <ul className="mt-4 space-y-2.5 text-[15px]">
-              <li>
-                <a href={`mailto:${brand.email}`} className="u-link">
-                  {brand.email}
-                </a>
-              </li>
-              <li>
-                <a href={brand.instagram} target="_blank" rel="noreferrer" className="text-ivory/80 hover:text-ivory">
-                  Instagram {brand.handle}
-                </a>
-              </li>
-              <li>
-                <a href={`mailto:${brand.email}?subject=${encodeURIComponent("Wholesale enquiry")}`} className="text-ivory/80 hover:text-ivory">
-                  Beans for your café or office
-                </a>
-              </li>
-            </ul>
-          </div>
+          <ul className="space-y-3">
+            <li>
+              <a href={`mailto:${brand.email}`} className="plain-link">
+                {brand.email}
+              </a>
+            </li>
+            <li>
+              <a href={brand.instagram} target="_blank" rel="noreferrer" className="plain-link">
+                Instagram
+              </a>
+            </li>
+            <li>
+              <a href={`mailto:${brand.email}?subject=${encodeURIComponent("Wholesale enquiry")}`} className="plain-link">
+                Beans for your café or office
+              </a>
+            </li>
+          </ul>
 
           <form
             onSubmit={(e) => {
@@ -142,12 +100,8 @@ export default function Footer() {
               window.location.href = `mailto:${brand.email}?subject=${encodeURIComponent("Roast notes")}&body=${encodeURIComponent(body)}`;
             }}
           >
-            <p className="text-[12px] text-ivory/40">Roast notes</p>
-            <p className="mt-4 max-w-xs text-[15px] leading-[1.6] text-ivory/75">Once a month: new origins, cupping dates, nothing else.</p>
-            <div className="mt-5 flex max-w-sm border border-ivory/20 focus-within:border-ivory/60">
-              <label htmlFor="roast-notes" className="sr-only">
-                Email address
-              </label>
+            <label htmlFor="roast-notes">Roast notes: one email a month about new beans and cupping dates.</label>
+            <div className="mt-4 flex max-w-md rounded-full border-[1.5px] border-pale/60 p-1 focus-within:border-pale">
               <input
                 id="roast-notes"
                 type="email"
@@ -155,25 +109,17 @@ export default function Footer() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="h-12 min-w-0 flex-1 bg-transparent px-4 text-[15px] text-ivory outline-none placeholder:text-ivory/30"
+                className="h-11 min-w-0 flex-1 bg-transparent px-4 outline-none placeholder:text-pale/70"
               />
-              <button type="submit" disabled={!validEmail} className="bg-ivory px-5 text-[14px] text-ink transition-opacity disabled:opacity-40">
+              <button type="submit" className="cursor-pointer rounded-full bg-cup px-6 font-medium text-ink hover:bg-white">
                 Join
               </button>
             </div>
-            <p className="mt-2 text-[12px] text-ivory/35">Opens your email app with the request written.</p>
+            <p className="mt-3 text-[16px]">Opens your email with the request written.</p>
           </form>
         </div>
 
-        <div className="mt-20 flex flex-col gap-3 border-t border-ivory/12 pt-6 text-[12.5px] text-ivory/40 md:flex-row md:items-center md:justify-between">
-          <p>
-            <span className="display mr-3 text-[14px] font-semibold tracking-[0.3em] text-ivory/80">RIPPLE</span>© 2026 {brand.name}, Lahore
-          </p>
-          <p>Concept site · photos from Unsplash · map © OpenStreetMap</p>
-          <a href="#top" className="text-ivory/70 transition-colors hover:text-ivory">
-            Back to top ↑
-          </a>
-        </div>
+        <p className="mt-20 text-[16px]">Ripple is a made-up coffee shop, designed and built by Hammad Ali. Map © OpenStreetMap.</p>
       </div>
     </footer>
   );

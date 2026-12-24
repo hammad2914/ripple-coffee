@@ -1,76 +1,86 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-ivory: #f3eee5;
-  --color-linen: #eae3d7;
-  --color-sand: #ddd3c3;
-  --color-ink: #1b1916;
-  --color-ink-soft: #4a443d;
-  --color-oxblood: #6e1e1e;
-  --color-live: #3f8f5a;
+  /* Walls: the light in the bar at different hours */
+  --color-noon: #c2cbb1;
+  --color-dusk: #dcb3ab;
+  --color-night: #1d2850;
+  --color-midnight: #161d3a;
 
-  --font-display: var(--font-inter-tight), system-ui, sans-serif;
-  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --color-ink: #3a1a20;
+  --color-pale: #f3ecf4;
+  --color-cup: #f3ece1;
+  --color-live: #2f7a4a;
+
+  --font-sans: var(--font-host), system-ui, sans-serif;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
 }
 
 :root {
-  --gutter: clamp(20px, 4vw, 64px);
+  --gutter: clamp(22px, 3.35vw, 64px);
   color-scheme: light;
-}
-
-html {
-  scrollbar-gutter: stable;
 }
 
 body {
   overflow-x: clip;
-  background: var(--color-ivory);
+  background: var(--color-midnight);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: var(--color-oxblood);
-  color: var(--color-ivory);
+  background: var(--color-ink);
+  color: var(--color-cup);
 }
 
 @layer components {
   .display {
-    font-family: var(--font-display);
     font-weight: 500;
-    letter-spacing: -0.045em;
-    line-height: 0.95;
-  }
-  .label {
-    font-family: var(--font-sans);
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    color: rgb(27 25 22 / 0.55);
+    letter-spacing: -0.05em;
+    line-height: 0.96;
+    text-wrap: balance;
   }
   .gutter {
     padding-inline: var(--gutter);
   }
-  .u-link {
-    background-image: linear-gradient(currentColor, currentColor);
-    background-size: 100% 1px;
-    background-position: 0 100%;
-    background-repeat: no-repeat;
-    padding-bottom: 2px;
-    transition: background-size 0.6s var(--ease-out-expo);
+  .pill {
+    display: inline-block;
+    border: 1.5px solid currentColor;
+    border-radius: 99px;
+    padding: 9px 18px;
+    font-size: 16px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.25s, color 0.25s;
   }
-  .u-link:hover {
-    background-size: 0% 1px;
-    background-position: 100% 100%;
+  .pill:hover {
+    background: rgb(58 26 32 / 0.08);
+  }
+  .pill--full,
+  .pill--full:hover {
+    background: var(--color-ink);
+    border-color: var(--color-ink);
+    color: var(--color-cup);
+  }
+  .pill--full:hover {
+    background: #552a31;
+  }
+  .plain-link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 5px;
+  }
+  .plain-link:hover {
+    text-decoration-thickness: 2px;
   }
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-oxblood);
-  outline-offset: 3px;
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -81,10 +91,266 @@ body {
   }
 }
 
-.no-scrollbar::-webkit-scrollbar { display: none; }
-.no-scrollbar { scrollbar-width: none; }
+/* The clock: first screen */
+.clock {
+  position: relative;
+  height: 100svh;
+  min-height: 340px;
+  overflow: hidden;
+  background: #cbb99a;
+  color: var(--color-ink);
+  transition: color 0.5s;
+}
+.clock[data-ink="light"] {
+  background: var(--color-night);
+  color: var(--color-pale);
+}
+.clock canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  cursor: grab;
+  outline: 0;
+}
+.clock canvas:active {
+  cursor: grabbing;
+}
+.clock canvas:focus-visible + .clock__focus {
+  position: absolute;
+  inset: 8px;
+  border: 2px solid currentColor;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.clock__title {
+  position: absolute;
+  left: calc(var(--gutter) - 2px);
+  bottom: 44px;
+  font-weight: 500;
+  font-size: min(84px, 6.2vw, 12vh);
+  line-height: 0.96;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.clock[data-up] .clock__title {
+  bottom: auto;
+  top: 104px;
+}
+.clock__side {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 44px;
+  text-align: right;
+  font-size: 18px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.clock__hint {
+  margin-top: 12px;
+  padding: 10px 0 11px;
+  font-size: 16px;
+}
+.clock__back {
+  display: block;
+  margin: 12px 0 0 auto;
+  pointer-events: auto;
+}
+.clock [hidden] {
+  display: none;
+}
+@media (max-aspect-ratio: 1/1) {
+  .clock__title,
+  .clock[data-up] .clock__title {
+    top: auto;
+    bottom: 158px;
+    font-size: min(8.7vw, 84px);
+  }
+  .clock__side {
+    left: var(--gutter);
+    bottom: 24px;
+    text-align: left;
+  }
+  .clock__back {
+    margin-left: 0;
+  }
+}
+@media (max-height: 480px) {
+  .clock__title,
+  .clock__side {
+    bottom: 22px;
+  }
+  .clock[data-up] .clock__title {
+    top: 66px;
+  }
+  .clock__side {
+    font-size: 16px;
+  }
+  .clock__hint {
+    margin-top: 2px;
+    padding: 0;
+  }
+  .clock__back {
+    margin-top: 6px;
+    padding: 5px 14px;
+  }
+}
 
-/* Map pins: a numbered oxblood marker on a short stem, label on hover or when chosen */
+/* The cup you draw on: second screen */
+.draw {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+}
+.draw canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.draw__area {
+  position: absolute;
+  border-radius: 50%;
+  cursor: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.draw__area:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: -10px;
+  border-radius: 50%;
+}
+.draw__title {
+  position: absolute;
+  left: calc(var(--gutter) - 2px);
+  bottom: 44px;
+  max-width: 5.2em;
+  font-weight: 500;
+  font-size: min(84px, 5.8vw, 11vh);
+  line-height: 0.96;
+  letter-spacing: -0.05em;
+  pointer-events: none;
+}
+.draw__side {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: min(19em, 25vw);
+  text-align: right;
+  font-size: 18px;
+  line-height: 1.45;
+}
+.draw__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
+  margin-top: 16px;
+}
+.draw__link {
+  width: 100%;
+  margin-top: 8px;
+  border-bottom: 1.5px solid currentColor;
+  font-size: 16px;
+}
+@media (max-width: 420px) {
+  .draw__buttons .pill {
+    padding-inline: 11px;
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  .draw__title {
+    bottom: 176px;
+    max-width: none;
+    font-size: min(13vw, 84px);
+  }
+  .draw__side {
+    left: var(--gutter);
+    top: calc(100% - 160px);
+    bottom: auto;
+    align-items: flex-start;
+    width: auto;
+    text-align: left;
+  }
+  .draw__buttons {
+    justify-content: flex-start;
+    gap: 7px;
+  }
+}
+
+/* The steam: last screen */
+.steam {
+  position: relative;
+  height: 100svh;
+  min-height: 340px;
+  overflow: hidden;
+}
+.steam canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+}
+.steam__plain {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.steam[data-plain] .steam__plain {
+  inset: 22% 0 auto;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  text-align: center;
+  font-size: 13vw;
+  letter-spacing: -0.04em;
+}
+.steam__form {
+  position: absolute;
+  left: var(--gutter);
+  bottom: 40px;
+  width: min(300px, 21vw);
+}
+.steam__form input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1.5px solid rgb(243 236 244 / 0.55);
+  border-radius: 0;
+  background: none;
+  padding: 8px 0;
+  font-size: 18px;
+  outline: 0;
+}
+.steam__form input::placeholder {
+  color: var(--color-pale);
+  opacity: 0.85;
+}
+.steam__form input:focus {
+  border-color: #fff;
+  box-shadow: 0 1.5px 0 #fff;
+}
+@media (max-width: 640px) {
+  .steam__form {
+    bottom: 26px;
+    width: 60vw;
+  }
+}
+
+/* Map pins: a lit window on a short stem, label on hover or when chosen */
 .rc-pin {
   position: relative;
   display: grid;
@@ -102,7 +368,7 @@ body {
   width: 1.5px;
   height: 14px;
   translate: -50% 0;
-  background: var(--color-oxblood);
+  background: #ffd9a0;
 }
 .rc-pin__dot {
   position: relative;
@@ -112,10 +378,10 @@ body {
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  background: var(--color-oxblood);
-  color: var(--color-ivory);
-  font: 600 12px/1 var(--font-display);
-  box-shadow: 0 0 0 3px var(--color-ivory), 0 10px 22px -6px rgb(27 25 22 / 0.55);
+  background: #ffd9a0;
+  color: var(--color-ink);
+  font: 600 14px/1 var(--font-sans);
+  box-shadow: 0 0 26px 8px rgb(255 196 120 / 0.45);
   transition: transform 0.5s var(--ease-out-expo);
 }
 .rc-pin__pulse {
@@ -124,7 +390,7 @@ body {
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 1.5px solid var(--color-oxblood);
+  border: 1.5px solid #ffd9a0;
   opacity: 0;
 }
 .rc-pin__label {
@@ -132,10 +398,11 @@ body {
   left: calc(50% + 22px);
   top: 4px;
   white-space: nowrap;
-  background: var(--color-ink);
-  color: var(--color-ivory);
-  padding: 4px 9px;
-  font: 500 12px/1.3 var(--font-sans);
+  background: var(--color-cup);
+  color: var(--color-ink);
+  border-radius: 99px;
+  padding: 5px 12px;
+  font: 500 14px/1.3 var(--font-sans);
   opacity: 0;
   translate: -6px 0;
   transition: opacity 0.3s, translate 0.5s var(--ease-out-expo);
@@ -157,5 +424,7 @@ body {
   0% { transform: scale(1); opacity: 0.8; }
   100% { transform: scale(2.6); opacity: 0; }
 }
-.maplibregl-ctrl-attrib { font-size: 10px !important; background: rgb(243 238 229 / 0.85) !important; }
+.maplibregl-ctrl-attrib { font-size: 11px !important; background: rgb(243 236 225 / 0.9) !important; }
 .maplibregl-ctrl-logo { display: none !important; }
+/* On phones the panel overlaps the bottom of the map, so the map credit sits above it */
+@media (max-width: 1023px) { #locations .maplibregl-ctrl-bottom-right { bottom: 72px; } }

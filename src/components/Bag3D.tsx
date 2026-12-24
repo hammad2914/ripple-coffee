@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { ShopBean } from "@/lib/data";
+import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 
 /*
@@ -97,18 +98,8 @@ function paintBagDetails(ctx: CanvasRenderingContext2D, w: number, h: number, va
   }
 }
 
-function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, spacing: number) {
-  const widths = [...text].map((c) => ctx.measureText(c).width);
-  const total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1);
-  let cx = x - total / 2;
-  [...text].forEach((c, i) => {
-    ctx.fillText(c, cx, y);
-    cx += widths[i] + spacing;
-  });
-}
-
 /** Front face: kraft, valve and the printed label for this origin. */
-function paintFront(canvas: HTMLCanvasElement, bean: ShopBean, roasted: string, fonts: { display: string; sans: string }) {
+function paintFront(canvas: HTMLCanvasElement, bean: ShopBean, roasted: string, font: string) {
   const ctx = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
   paintKraft(ctx, w, h, 11);
@@ -122,58 +113,58 @@ function paintFront(canvas: HTMLCanvasElement, bean: ShopBean, roasted: string, 
   // A little paper tooth on the label
   const r = rand(3);
   for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = `rgba(${bean.ink === "#f3eee5" ? "255,255,255" : "0,0,0"},${0.02 + r() * 0.03})`;
+    ctx.fillStyle = `rgba(${bean.ink === "#f3ecf4" ? "255,255,255" : "0,0,0"},${0.02 + r() * 0.03})`;
     ctx.fillRect(lx + r() * lw, ly + r() * lh, 1.5, 1.5);
   }
 
-  const cx = w / 2;
-  ctx.fillStyle = bean.ink;
+  // The clock from the front page, printed small: a cup, its shadow, and a dot for every hour
+  const left = lx + lw * 0.1, dx = lx + lw * 0.71, dy = ly + lh * 0.24, dr = lw * 0.19;
+  const towards = -0.45;
+  ctx.fillStyle = ctx.strokeStyle = bean.ink;
+  for (let k = 0; k < 24; k++) {
+    const a = (k * Math.PI) / 12;
+    ctx.beginPath();
+    ctx.arc(dx + Math.cos(a) * dr, dy + Math.sin(a) * dr, k % 3 ? w * 0.0032 : w * 0.0062, 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 0.3;
+  ctx.lineCap = "round";
+  ctx.lineWidth = dr * 0.56;
+  ctx.beginPath();
+  ctx.moveTo(dx, dy);
+  ctx.lineTo(dx + Math.cos(towards) * dr * 0.56, dy + Math.sin(towards) * dr * 0.56);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.beginPath();
+  ctx.arc(dx, dy, dr * 0.32, 0, 7);
+  ctx.fill();
+
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  ctx.font = `600 ${w * 0.058}px ${fonts.display}`;
-  spaced(ctx, "RIPPLE", cx, ly + lh * 0.12, w * 0.028);
-  ctx.font = `600 ${w * 0.024}px ${fonts.sans}`;
-  spaced(ctx, "COFFEE ROASTERS · LAHORE", cx, ly + lh * 0.18, w * 0.006);
-
-  ctx.globalAlpha = 0.4;
-  ctx.fillRect(lx + lw * 0.12, ly + lh * 0.235, lw * 0.76, 2);
-  ctx.globalAlpha = 1;
-
-  ctx.textAlign = "center";
-  ctx.font = `500 ${w * (bean.origin.length > 6 ? 0.12 : 0.135)}px ${fonts.display}`;
-  ctx.fillText(bean.origin, cx, ly + lh * 0.44);
-  ctx.font = `500 ${w * 0.038}px ${fonts.sans}`;
-  ctx.fillText(bean.region, cx, ly + lh * 0.53);
-  ctx.globalAlpha = 0.75;
-  ctx.font = `500 ${w * 0.03}px ${fonts.sans}`;
-  ctx.fillText(`${bean.process} · ${bean.altitude}`, cx, ly + lh * 0.6);
-  ctx.globalAlpha = 1;
-  ctx.font = `600 ${w * 0.033}px ${fonts.sans}`;
-  ctx.fillText(bean.notes.join("  ·  "), cx, ly + lh * 0.72);
-
-  ctx.globalAlpha = 0.4;
-  ctx.fillRect(lx + lw * 0.12, ly + lh * 0.8, lw * 0.76, 2);
-  ctx.globalAlpha = 1;
-  ctx.font = `600 ${w * 0.022}px ${fonts.sans}`;
-  ctx.textAlign = "left";
-  ctx.fillText("250 G · WHOLE BEAN", lx + lw * 0.12, ly + lh * 0.89);
-  ctx.textAlign = "right";
-  ctx.fillText(`ROASTED ${roasted.toUpperCase()}`, lx + lw * 0.88, ly + lh * 0.89);
+  const line = (text: string, size: number, y: number, weight = 500, tight = 0) => {
+    ctx.font = `${weight} ${w * size}px ${font}`;
+    ctx.letterSpacing = `${w * size * tight}px`;
+    ctx.fillText(text, left, ly + lh * y);
+    ctx.letterSpacing = "0px";
+  };
+  line("Ripple", 0.074, 0.145, 600, -0.03);
+  line(bean.origin, bean.origin.length > 6 ? 0.15 : 0.178, 0.61, 500, -0.05);
+  line(bean.region, 0.043, 0.69);
+  line(`${bean.notes.slice(0, -1).join(", ")} and ${bean.notes.at(-1)}`.toLowerCase().replace(/^./, (c) => c.toUpperCase()), 0.034, 0.755);
+  line(`250 g${roasted ? `, roasted ${roasted}` : ""}`, 0.034, 0.9);
 }
 
-function paintBack(canvas: HTMLCanvasElement, fonts: { display: string; sans: string }) {
+function paintBack(canvas: HTMLCanvasElement, font: string) {
   const ctx = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
   paintKraft(ctx, w, h, 29);
   paintBagDetails(ctx, w, h, false);
-  ctx.fillStyle = "rgba(48,30,16,0.72)";
+  ctx.fillStyle = "rgba(48,30,16,0.8)";
   ctx.textAlign = "center";
-  ctx.font = `600 ${w * 0.04}px ${fonts.display}`;
-  spaced(ctx, "RIPPLE", w / 2, h * 0.42, w * 0.02);
-  ctx.font = `400 ${w * 0.024}px ${fonts.sans}`;
-  ["Roasted in small batches in Lahore.", "Best between 7 and 30 days after roasting.", "Store sealed, away from light and heat."].forEach((l, i) =>
-    ctx.fillText(l, w / 2, h * 0.5 + i * w * 0.045),
-  );
+  ctx.font = `600 ${w * 0.074}px ${font}`;
+  ctx.fillText("Ripple", w / 2, h * 0.42);
+  ctx.font = `400 ${w * 0.032}px ${font}`;
+  ["Roasted in small batches in Lahore.", "Best 7 to 30 days after roasting.", "Keep sealed, away from light and heat."].forEach((l, i) => ctx.fillText(l, w / 2, h * 0.5 + i * w * 0.052));
 }
 
 /** Paper crinkle: soft random dents plus a few long vertical creases. */
@@ -304,29 +295,21 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     pivot.add(mesh);
     scene.add(pivot);
 
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3), new THREE.MeshBasicMaterial({ map: contactShadow(), transparent: true, depthWrite: false }));
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.05), new THREE.MeshBasicMaterial({ map: contactShadow(), transparent: true, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = -H / 2 - 0.005;
     scene.add(shadow);
 
     // Fonts for the label come from the page, so the print matches the site
-    const probe = (cls: string) => {
-      const el = document.createElement("span");
-      el.className = cls;
-      document.body.appendChild(el);
-      const f = getComputedStyle(el).fontFamily;
-      el.remove();
-      return f;
-    };
-    const fonts = { display: probe("display"), sans: getComputedStyle(document.body).fontFamily };
+    const font = getComputedStyle(document.body).fontFamily;
 
     const paintLabel = (b: ShopBean, roastedOn: string) => {
-      paintFront(frontCanvas, b, roastedOn, fonts);
+      paintFront(frontCanvas, b, roastedOn, font);
       frontTex.needsUpdate = true;
     };
     document.fonts.ready.then(() => {
       paintLabel(latest.current.bean, latest.current.roasted);
-      paintBack(backCanvas, fonts);
+      paintBack(backCanvas, font);
       backTex.needsUpdate = true;
     });
 
@@ -366,9 +349,8 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     wrapEl.addEventListener("pointerup", up);
     wrapEl.addEventListener("pointercancel", up);
 
-    let visible = true;
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
-    io.observe(canvas);
+    let visible = false;
+    const io = new IntersectionObserver((seen) => (visible = seen.at(-1)!.isIntersecting), { rootMargin: "-2px" }); // merely touching the screen edge is not in view
 
     const start = performance.now();
     const frame = () => {
@@ -418,7 +400,10 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
       },
     };
 
+    const unprepare = prepare(renderer, scene, camera, () => io.observe(canvas));
+
     return () => {
+      unprepare();
       gsap.ticker.remove(frame);
       ro.disconnect();
       io.disconnect();

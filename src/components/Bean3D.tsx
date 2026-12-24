@@ -306,7 +306,7 @@ export default function Bean3D({ state, spread = 1, className = "" }: { state: R
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
     let visible = true;
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    const io = new IntersectionObserver((seen) => (visible = seen.at(-1)!.isIntersecting), { rootMargin: "-2px" }); // merely touching the screen edge is not in view
     io.observe(canvas);
 
     const reduce = prefersReducedMotion();

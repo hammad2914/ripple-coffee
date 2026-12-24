@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 
 export type Pour = { name: string; ml: number; color: string; foam?: boolean };
@@ -133,8 +134,8 @@ export default function Glass3D({
   recipe,
   replay = 0,
   side = "right",
-  background = "#F3EEE5",
-  accent = "#6E1E1E",
+  background = "#c2cbb1",
+  accent = "#3a1a20",
 }: {
   recipe: Recipe;
   replay?: number;
@@ -262,12 +263,12 @@ export default function Glass3D({
     const labelEls = Array.from({ length: 5 }, () => {
       const el = document.createElement("div");
       el.className = "pointer-events-none absolute left-0 top-0 flex items-center gap-0 will-change-transform";
-      el.innerHTML = `<span class="block size-[5px] rounded-full" style="background:${accent}"></span><span class="block h-px w-[var(--len)]" style="background:${accent};opacity:.55"></span><span class="leading-tight"><span class="block text-[11px] uppercase tracking-[0.14em] text-ink/70" data-n></span><span class="block font-display text-[19px] font-medium" style="color:${accent}" data-ml></span></span>`;
+      el.innerHTML = `<span class="block size-[5px] rounded-full" style="background:${accent}"></span><span class="block h-px w-[var(--len)]" style="background:${accent};opacity:.55"></span><span class="leading-tight"><span class="block text-[15px]" data-n></span><span class="block text-[20px] font-semibold tracking-[-0.02em]" style="color:${accent}" data-ml></span></span>`;
       overlay.current!.appendChild(el);
       return el;
     });
     const iceLabel = document.createElement("div");
-    iceLabel.className = "pointer-events-none absolute left-0 top-0 text-[11px] uppercase tracking-[0.14em] text-ink/50";
+    iceLabel.className = "pointer-events-none absolute left-0 top-0 text-[15px]";
     iceLabel.textContent = "Over clear ice";
     overlay.current!.appendChild(iceLabel);
 
@@ -292,9 +293,8 @@ export default function Glass3D({
     wrapEl.addEventListener("pointermove", onMove);
 
     const reduce = prefersReducedMotion();
-    let visible = true;
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
-    io.observe(canvas);
+    let visible = false;
+    const io = new IntersectionObserver((seen) => (visible = seen.at(-1)!.isIntersecting), { rootMargin: "-2px" }); // merely touching the screen edge is not in view
 
     const tmp = new THREE.Vector3();
     const project = (x: number, y: number) => {
@@ -361,7 +361,7 @@ export default function Glass3D({
       const col = right ? w * 0.6 : w * 0.4;
       // Thin layers sit close together, so each label's text keeps at least LABEL_GAP above the one below;
       // the dot and leader stay on the layer itself.
-      const LABEL_GAP = 40;
+      const LABEL_GAP = 50;
       let below = Infinity;
       labelEls.forEach((el, i) => {
         const top = state.h[i];
@@ -480,7 +480,10 @@ export default function Glass3D({
     api.current.setRecipe(latest.current);
     mounted.current = true;
 
+    const unprepare = prepare(renderer, scene, camera, () => io.observe(canvas));
+
     return () => {
+      unprepare();
       tl?.kill();
       gsap.ticker.remove(frame);
       ro.disconnect();
