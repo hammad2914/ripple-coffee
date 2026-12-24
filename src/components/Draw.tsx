@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { mountPour, type Stage } from "@/lib/pour";
+import { inTurn } from "@/lib/motion";
+import { HASH, mountPour, type Stage } from "@/lib/pour";
 
 const WALL = "#e3b765";
 
@@ -16,19 +17,23 @@ export default function Draw() {
   const [link, setLink] = useState<{ url: string; copied: boolean } | null>(null);
 
   useEffect(() => {
-    const p = mountPour({
-      root: root.current!,
-      still: still.current!,
-      canvas: canvas.current!,
-      area: area.current!,
-      wall: WALL,
-      onStage: (s) => {
-        setStage(s);
-        setLink(null);
-      },
+    // A cup someone sent opens straight on it, which also puts it first in line
+    if (location.hash.startsWith(HASH)) root.current!.scrollIntoView({ behavior: "instant" });
+    return inTurn(root.current!, () => {
+      const p = mountPour({
+        root: root.current!,
+        still: still.current!,
+        canvas: canvas.current!,
+        area: area.current!,
+        wall: WALL,
+        onStage: (s) => {
+          setStage(s);
+          setLink(null);
+        },
+      });
+      pour.current = p;
+      return p.dispose;
     });
-    pour.current = p;
-    return p.dispose;
   }, []);
 
   const save = async () => {

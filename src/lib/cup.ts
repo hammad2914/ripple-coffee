@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { caughtUp, working } from "./motion";
 
 /** The one Ripple cup, shared by the clock at the top of the page and the steam at the bottom. */
 
@@ -42,8 +43,8 @@ export function tube(pts: [number, number, number][], radius: (u: number) => num
 
 type Lamp = { at: [number, number, number]; size: [number, number]; power: number; color?: string };
 
-/** Soft boxes in a plain room: only ever seen as reflections in the glaze. */
-export function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, wall: string, lamps: Lamp[]) {
+/** Soft boxes in a plain room: only ever seen as reflections in the glaze. Hand it to `prepare`. */
+export function studio(wall: string, lamps: Lamp[]) {
   const room = new THREE.Scene();
   room.add(new THREE.Mesh(new THREE.BoxGeometry(30, 22, 30), new THREE.MeshBasicMaterial({ color: wall, side: THREE.BackSide })));
   for (const l of lamps) {
@@ -55,10 +56,7 @@ export function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene, wall: 
     m.lookAt(0, 0, 0);
     room.add(m);
   }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(room, 0.02).texture;
-  pmrem.dispose();
-  disposeAll(room);
+  return room;
 }
 
 /**
@@ -120,26 +118,146 @@ export function cup(color: string, clock: { value: number }, saucer = false) {
   return { group, body, art };
 }
 
+type Shader = { isReady(): boolean };
+
+/** Resolves when the graphics card has finished with these materials' shaders. Asking for one any sooner would freeze the page. */
+async function compiled(renderer: THREE.WebGLRenderer, materials: Iterable<THREE.Material>) {
+  const waiting = new Set<Shader>();
+  for (const m of materials) for (const p of (renderer.properties.get(m) as { programs?: Map<string, Shader> }).programs?.values() ?? []) waiting.add(p);
+  for (;;) {
+    for (const p of waiting) if (p.isReady()) waiting.delete(p);
+    if (!waiting.size) return;
+    await new Promise((r) => setTimeout(r, 30));
+  }
+}
+
+/** three's reflection maker builds its shaders on the spot. These are the same ones, asked for early. */
+type Inside = { _setSize?(n: number): void; _allocateTargets?(): THREE.WebGLRenderTarget; _lodMeshes?: THREE.Mesh[]; _blurMaterial?: THREE.Material; _ggxMaterial?: THREE.ShaderMaterial };
+
+/** How finely reflections are drawn. The same everywhere, because each size needs shaders of its own and those take a second to build. */
+const SHARP = 64;
+
 /**
- * Get a scene's shaders ready in the background, then call `done`. Drawing straight away instead would freeze the
- * page for a second or more on a first visit. Returns a way to call it off.
+ * The first time anything is drawn the card stops to set it up. Drawing the scene one material at a time, a dot in size,
+ * turns that one long stop into short ones. The canvas is hidden meanwhile.
  */
-export function prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, done: () => void) {
-  let waiting: Set<THREE.Material>, timer: ReturnType<typeof setTimeout>;
-  const look = () => {
-    for (const m of waiting) {
-      const { currentProgram: p } = renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } };
-      if (!p || p.isReady()) waiting.delete(m);
+async function rehearse(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, off: () => boolean) {
+  const all: THREE.Mesh[] = [], seen = new Set<string>(), pictures = new Set<THREE.Texture>();
+  scene.traverse((o) => void (o instanceof THREE.Mesh && all.push(o)));
+  const parts = all.filter((m) => {
+    const kind = [[m.material].flat().map((x: THREE.Material) => x.uuid), m.receiveShadow, m.castShadow].join();
+    return !seen.has(kind) && seen.add(kind);
+  });
+  for (const m of parts) for (const x of [m.material].flat() as THREE.MeshStandardMaterial[]) for (const t of [x.map, x.normalMap]) if (t) pictures.add(t);
+  for (const t of pictures) {
+    renderer.initTexture(t);
+    await caughtUp(renderer.getContext());
+    if (off()) return;
+  }
+  const canvas = renderer.domElement, was = canvas.style.visibility, size = renderer.getSize(new THREE.Vector2());
+  canvas.style.visibility = "hidden";
+  const through = (m: THREE.Mesh) => [m.material].flat().some((x: THREE.Material & { transmission?: number }) => x.transmission);
+  // Glass goes first and stays, because whatever is behind it is drawn differently
+  parts.sort((a, b) => Number(through(b)) - Number(through(a)));
+  const glass = parts.find(through);
+  for (const part of parts) {
+    const before = all.map((m) => [m.visible, m.frustumCulled] as const);
+    for (const m of all) {
+      m.visible = m === part || m === glass;
+      m.frustumCulled = false;
     }
-    if (waiting.size) timer = setTimeout(look, 30);
-    else done();
+    if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = true;
+    renderer.setViewport(0, 0, 1, 1);
+    renderer.render(scene, camera);
+    renderer.setViewport(0, 0, size.x, size.y);
+    all.forEach((m, i) => ([m.visible, m.frustumCulled] = before[i]));
+    await caughtUp(renderer.getContext());
+    if (off()) break;
+  }
+  canvas.style.visibility = was;
+}
+
+type Ready = {
+  /** slow jobs to do first, with a pause after each */
+  jobs?: (() => void | Promise<void>)[];
+  /** things to try out at the end, with a pause after each */
+  last?: (() => void)[];
+  /** the first screen skips the rehearsal: nothing else is moving yet */
+  first?: boolean;
+  /** what the scene reflects */
+  room?: THREE.Scene;
+  /** how soft the reflections are */
+  sigma?: number;
+  /** the scene is also seen through glass, which needs a second version of each shader */
+  glass?: boolean;
+};
+
+/**
+ * Get a scene ready in the background, reflections first and then its shaders, and call `done`. Drawing straight away
+ * instead would freeze the page for a second or more on a first visit. Returns a way to call it off.
+ */
+export function prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, done: () => void, { room, sigma = 0.02, glass = false, jobs = [], last = [], first = false }: Ready = {}) {
+  let off = false, counted = true;
+  const settle = () => {
+    if (counted) working(-1);
+    counted = false;
   };
-  // Not at once: in development React mounts everything twice, and the first copy is thrown away
-  timer = setTimeout(() => {
-    waiting = renderer.compile(scene, camera);
-    timer = setTimeout(look, 30);
-  }, 0);
-  return () => clearTimeout(timer);
+  working(1);
+  renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production"; // asking about errors makes the page wait
+
+  const run = async () => {
+    // Not at once: in development React mounts everything twice, and the first copy is thrown away
+    await new Promise((r) => setTimeout(r, 0));
+    if (off) return;
+    for (const job of jobs) {
+      await job();
+      await new Promise((r) => setTimeout(r, 30));
+      if (off) return;
+    }
+    if (room) {
+      const maker = new THREE.PMREMGenerator(renderer), inside = maker as unknown as Inside;
+      if (inside._setSize && inside._allocateTargets) {
+        inside._setSize(SHARP);
+        const target = inside._allocateTargets(), early = new THREE.Scene();
+        if (inside._ggxMaterial?.defines) inside._ggxMaterial.defines.GGX_SAMPLES = 64; // a quarter of the usual, for rooms this plain
+        for (const m of [inside._blurMaterial, inside._ggxMaterial]) if (m) early.add(new THREE.Mesh(inside._lodMeshes?.[0].geometry, m)); // its own shape, or the shader comes out different
+        renderer.setRenderTarget(target);
+        const all = [...renderer.compile(room, camera), ...renderer.compile(early, camera)];
+        renderer.setRenderTarget(null);
+        await compiled(renderer, all);
+        target.dispose();
+        if (off) return maker.dispose();
+      }
+      scene.environment = maker.fromScene(room, sigma, 0.1, 100, { size: SHARP }).texture;
+      maker.dispose();
+      disposeAll(room);
+      await caughtUp(renderer.getContext());
+      if (off) return;
+    }
+    const all = [...renderer.compile(scene, camera)];
+    if (glass) {
+      const behind = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+      renderer.setRenderTarget(behind);
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(null);
+      behind.dispose();
+    }
+    await compiled(renderer, all);
+    if (!first && !off) await rehearse(renderer, scene, camera, () => off);
+    for (const job of last) {
+      if (off) return;
+      job();
+      await caughtUp(renderer.getContext());
+    }
+    if (off) return;
+    done();
+    await caughtUp(renderer.getContext()); // the next scene waits for this one's first real picture
+  };
+  void run().finally(settle);
+  return () => {
+    off = true;
+    settle();
+  };
 }
 
 export function disposeAll(root: THREE.Object3D) {

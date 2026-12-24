@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
-import { scrolling } from "@/lib/motion";
+import { inTurn, pace, scrolling } from "@/lib/motion";
 
 export type Pour = { name: string; ml: number; color: string; foam?: boolean };
 export type Recipe = { id: string; layers: Pour[]; ice?: boolean };
@@ -77,7 +77,7 @@ const latheBetween = (v: Vessel, y0: number, y1: number) => {
   return new THREE.LatheGeometry(pts, 96);
 };
 
-function studioEnvironment(renderer: THREE.WebGLRenderer) {
+function studioRoom() {
   const scene = new THREE.Scene();
   const room = new THREE.Mesh(new THREE.BoxGeometry(30, 20, 30), new THREE.MeshBasicMaterial({ color: 0xcfc7bc, side: THREE.BackSide }));
   room.position.y = 6;
@@ -95,16 +95,7 @@ function studioEnvironment(renderer: THREE.WebGLRenderer) {
   top.position.set(0, 15.5, 0);
   top.rotation.x = Math.PI / 2;
   scene.add(top);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(scene, 0.03).texture;
-  pmrem.dispose();
-  scene.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.geometry.dispose();
-      (o.material as THREE.Material).dispose();
-    }
-  });
-  return env;
+  return scene;
 }
 
 function contactShadow() {
@@ -153,7 +144,7 @@ export default function Glass3D({
   const lastReplay = useRef(replay);
   const sideRef = useRef(side);
 
-  useEffect(() => {
+  useEffect(() => inTurn(wrap.current!, () => {
     const canvas = canvasRef.current!;
     const wrapEl = wrap.current!;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
@@ -164,7 +155,6 @@ export default function Glass3D({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(background);
-    scene.environment = studioEnvironment(renderer);
 
     const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 200);
     const target = new THREE.Vector3(0, 5.6, 0);
@@ -209,8 +199,12 @@ export default function Glass3D({
 
     // Liquid layers (rebuilt as their heights change) and ice
     const layerMeshes: THREE.Mesh[] = [];
-    const liquidMat = (hex: string, foam: boolean, clear: boolean) =>
-      new THREE.MeshPhysicalMaterial({
+    const liquids = new Map<string, THREE.MeshPhysicalMaterial>();
+    // Kept and reused: throwing one away also throws away its shader, and a pour would stop to build it again every frame
+    const liquidMat = (hex: string, foam: boolean, clear: boolean) => {
+      const id = `${hex} ${foam} ${clear}`, had = liquids.get(id);
+      if (had) return had;
+      const m = new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(hex),
         roughness: foam ? 0.85 : clear ? 0.08 : 0.32,
         sheen: foam ? 0.6 : 0,
@@ -221,6 +215,15 @@ export default function Glass3D({
         opacity: clear ? 0.42 : 1,
         envMapIntensity: 0.8,
       });
+      liquids.set(id, m);
+      return m;
+    };
+    // One of each kind, never shown, so all three are ready before the first pour
+    for (const [foam, clear] of [[false, false], [true, false], [false, true]]) {
+      const m = new THREE.Mesh(streamGeo, liquidMat("#ffffff", foam, clear));
+      m.visible = false;
+      group.add(m);
+    }
 
     const iceMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.06, transparent: true, opacity: 0.38, clearcoat: 1, envMapIntensity: 1.6 });
     const ice = Array.from({ length: 5 }, (_, i) => {
@@ -246,7 +249,6 @@ export default function Glass3D({
       layerMeshes.forEach((m) => {
         group.remove(m);
         m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
       });
       layerMeshes.length = 0;
       let y = v.inner[0][0];
@@ -265,12 +267,14 @@ export default function Glass3D({
       const el = document.createElement("div");
       el.className = "pointer-events-none absolute left-0 top-0 flex items-center gap-0 will-change-transform";
       el.innerHTML = `<span class="block size-[5px] rounded-full" style="background:${accent}"></span><span class="block h-px w-[var(--len)]" style="background:${accent};opacity:.55"></span><span class="leading-tight"><span class="block text-[15px]" data-n></span><span class="block text-[20px] font-semibold tracking-[-0.02em]" style="color:${accent}" data-ml></span></span>`;
+      el.style.opacity = "0"; // until there is a glass to label
       overlay.current!.appendChild(el);
       return el;
     });
     const iceLabel = document.createElement("div");
     iceLabel.className = "pointer-events-none absolute left-0 top-0 text-[15px]";
     iceLabel.textContent = "Over clear ice";
+    iceLabel.style.opacity = "0";
     overlay.current!.appendChild(iceLabel);
 
     let w = 0, h = 0;
@@ -305,8 +309,9 @@ export default function Glass3D({
 
     let gx = sideRef.current === "right" ? -2.4 : 2.4;
     const start = performance.now();
+    const queue = pace(renderer.getContext());
     const frame = () => {
-      if (!visible || (scrolling() && !tl?.isActive())) return;
+      if (!visible || (scrolling() && !tl?.isActive()) || queue.behind()) return;
       const t = (performance.now() - start) / 1000;
       mouse.x += (mouse.tx - mouse.x) * 0.05;
       mouse.y += (mouse.ty - mouse.y) * 0.05;
@@ -355,6 +360,7 @@ export default function Glass3D({
       }
 
       renderer.render(scene, camera);
+      queue.sent();
 
       // Place labels
       let y0 = v.inner[0][0];
@@ -486,7 +492,7 @@ export default function Glass3D({
       // Anything poured while the glass was still getting ready went unseen, so pour it again
       const r = canvas.getBoundingClientRect();
       if (r.top < window.innerHeight && r.bottom > 0) api.current?.setRecipe(latest.current, true);
-    });
+    }, { room: studioRoom(), sigma: 0.03, glass: true });
 
     return () => {
       unprepare();
@@ -497,6 +503,7 @@ export default function Glass3D({
       wrapEl.removeEventListener("pointermove", onMove);
       labelEls.forEach((el) => el.remove());
       iceLabel.remove();
+      liquids.forEach((m) => m.dispose());
       scene.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.geometry.dispose();
@@ -509,9 +516,9 @@ export default function Glass3D({
       renderer.dispose();
       api.current = null;
     };
-    // The scene is built once; recipe changes go through api.setRecipe below.
+  // The scene is built once; recipe changes go through api.setRecipe below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [background, accent]);
+  }), [background, accent]);
 
   useEffect(() => {
     sideRef.current = side;

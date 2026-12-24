@@ -6,7 +6,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ShopBean } from "@/lib/data";
 import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
-import { scrolling } from "@/lib/motion";
+import { inTurn, pace, scrolling } from "@/lib/motion";
 
 /*
  * A 250 g stand-up coffee pouch: a dense box bent into shape (pillowed faces, a pinched and crimped top seal,
@@ -35,16 +35,22 @@ function rand(seed: number) {
 /** Kraft paper: warm brown with fibres and blotches. */
 function paintKraft(ctx: CanvasRenderingContext2D, w: number, h: number, seed = 7) {
   const r = rand(seed);
-  ctx.fillStyle = "#9c6f45";
-  ctx.fillRect(0, 0, w, h);
+  // The blotches are soft, so they're painted at a quarter of the size, which is far quicker
+  const small = Object.assign(document.createElement("canvas"), { width: w / 4, height: h / 4 });
+  const soft = small.getContext("2d", { willReadFrequently: true })!;
+  soft.scale(0.25, 0.25);
+  soft.fillStyle = "#9c6f45";
+  soft.fillRect(0, 0, w, h);
   for (let i = 0; i < 60; i++) {
-    const g = ctx.createRadialGradient(r() * w, r() * h, 0, r() * w, r() * h, 80 + r() * 220);
+    const x0 = r() * w, y0 = r() * h, x = r() * w, y = r() * h, wide = 80 + r() * 220;
+    const g = soft.createRadialGradient(x0, y0, 0, x, y, wide);
     const dark = r() > 0.5;
     g.addColorStop(0, dark ? "rgba(90,60,30,0.10)" : "rgba(235,210,170,0.10)");
     g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    soft.fillStyle = g;
+    soft.fillRect(0, 0, w, h);
   }
+  ctx.drawImage(small, 0, 0, w, h);
   ctx.lineCap = "round";
   for (let i = 0; i < 2600; i++) {
     const x = r() * w, y = r() * h, len = 4 + r() * 16, a = r() * Math.PI;
@@ -100,11 +106,10 @@ function paintBagDetails(ctx: CanvasRenderingContext2D, w: number, h: number, va
 }
 
 /** Front face: kraft, valve and the printed label for this origin. */
-function paintFront(canvas: HTMLCanvasElement, bean: ShopBean, roasted: string, font: string) {
+function paintFront(canvas: HTMLCanvasElement, bag: HTMLCanvasElement, bean: ShopBean, roasted: string, font: string) {
   const ctx = canvas.getContext("2d")!;
   const w = canvas.width, h = canvas.height;
-  paintKraft(ctx, w, h, 11);
-  paintBagDetails(ctx, w, h, true);
+  ctx.drawImage(bag, 0, 0);
 
   const lx = w * 0.13, ly = h * 0.33, lw = w * 0.74, lh = h * 0.56;
   ctx.fillStyle = "rgba(40,25,12,0.18)";
@@ -169,23 +174,24 @@ function paintBack(canvas: HTMLCanvasElement, font: string) {
 }
 
 /** Paper crinkle: soft random dents plus a few long vertical creases. */
-function crinkleNormalMap() {
-  const N = 512;
+function crinkle(data: Uint8Array, N: number) {
   const r = rand(17);
   const hgt = new Float32Array(N * N);
   for (let k = 0; k < 220; k++) {
     const cx = r() * N, cy = r() * N, rad = 10 + r() * 60, amp = (r() - 0.5) * 0.6;
     for (let y = Math.max(0, Math.floor(cy - rad)); y < Math.min(N, cy + rad); y++)
       for (let x = Math.max(0, Math.floor(cx - rad)); x < Math.min(N, cx + rad); x++) {
-        const d = Math.hypot(x - cx, y - cy) / rad;
-        if (d < 1) hgt[y * N + x] += amp * (1 - d * d) * (1 - d * d);
+        const dd = ((x - cx) ** 2 + (y - cy) ** 2) / (rad * rad);
+        if (dd < 1) hgt[y * N + x] += amp * (1 - dd) * (1 - dd);
       }
   }
   for (let k = 0; k < 6; k++) {
     const cx = r() * N, amp = 0.8 + r();
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) hgt[y * N + x] += amp * Math.exp(-(((x - cx - Math.sin(y * 0.02 + k) * 6) / 2.5) ** 2));
+    for (let y = 0; y < N; y++) {
+      const fold = cx + Math.sin(y * 0.02 + k) * 6;
+      for (let x = Math.max(0, Math.ceil(fold - 10)); x < Math.min(N, fold + 10); x++) hgt[y * N + x] += amp * Math.exp(-(((x - fold) / 2.5) ** 2));
+    }
   }
-  const data = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const l = hgt[y * N + Math.max(0, x - 1)], rr = hgt[y * N + Math.min(N - 1, x + 1)];
@@ -198,10 +204,6 @@ function crinkleNormalMap() {
       data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
       data[i + 3] = 255;
     }
-  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 /** The pouch: a segmented box bent into a filled, sealed bag. */
@@ -250,7 +252,7 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
   const api = useRef<{ show: (b: ShopBean, roasted: string) => void } | null>(null);
   const latest = useRef({ bean, roasted });
 
-  useEffect(() => {
+  useEffect(() => inTurn(wrap.current!, () => {
     const canvas = canvasRef.current!;
     const wrapEl = wrap.current!;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -260,9 +262,6 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
     camera.position.set(0, 0.2, 3.75);
@@ -274,11 +273,15 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     scene.add(key, rim);
 
     // Textures: front (label), back, and plain kraft for the sides
-    const mk = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: w, height: h });
+    const mk = (w: number, h: number) => {
+      const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      c.getContext("2d", { willReadFrequently: true }); // painted by the processor: thousands of strokes would stall a small graphics card
+      return c;
+    };
     const frontCanvas = mk(TEX_W, TEX_H);
     const backCanvas = mk(TEX_W, TEX_H);
     const sideCanvas = mk(256, TEX_H);
-    paintKraft(sideCanvas.getContext("2d")!, 256, TEX_H, 5);
+    const bagCanvas = mk(TEX_W, TEX_H); // the front without its label, so changing beans only prints a new label
     const tex = (c: HTMLCanvasElement) => {
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
@@ -286,9 +289,10 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
       return t;
     };
     const frontTex = tex(frontCanvas), backTex = tex(backCanvas), sideTex = tex(sideCanvas);
-    const crinkle = crinkleNormalMap();
+    const dents = new THREE.DataTexture(new Uint8Array(512 * 512 * 4), 512, 512, THREE.RGBAFormat);
+    dents.wrapS = dents.wrapT = THREE.RepeatWrapping;
     const paper = (map: THREE.Texture) =>
-      new THREE.MeshPhysicalMaterial({ map, normalMap: crinkle, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.9, sheen: 0.08, sheenRoughness: 0.9, sheenColor: new THREE.Color("#fff1dc"), envMapIntensity: 0.7 });
+      new THREE.MeshPhysicalMaterial({ map, normalMap: dents, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.9, sheen: 0.08, sheenRoughness: 0.9, sheenColor: new THREE.Color("#fff1dc"), envMapIntensity: 0.7 });
     const sideMat = paper(sideTex);
     // BoxGeometry face order: +x, -x, +y, -y, +z (front), -z (back)
     const mesh = new THREE.Mesh(pouchGeometry(), [sideMat, sideMat, sideMat, sideMat, paper(frontTex), paper(backTex)]);
@@ -305,14 +309,32 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     const font = getComputedStyle(document.body).fontFamily;
 
     const paintLabel = (b: ShopBean, roastedOn: string) => {
-      paintFront(frontCanvas, b, roastedOn, font);
+      paintFront(frontCanvas, bagCanvas, b, roastedOn, font);
       frontTex.needsUpdate = true;
     };
-    document.fonts.ready.then(() => {
-      paintLabel(latest.current.bean, latest.current.roasted);
-      paintBack(backCanvas, font);
-      backTex.needsUpdate = true;
-    });
+    const jobs = [
+      () => {
+        paintKraft(sideCanvas.getContext("2d")!, 256, TEX_H, 5);
+        sideTex.needsUpdate = true;
+      },
+      () => {
+        crinkle(dents.image.data as Uint8Array, 512);
+        dents.needsUpdate = true;
+      },
+      () => {
+        const c = bagCanvas.getContext("2d")!;
+        paintKraft(c, TEX_W, TEX_H, 11);
+        paintBagDetails(c, TEX_W, TEX_H, true);
+      },
+      async () => {
+        await document.fonts.ready;
+        paintLabel(latest.current.bean, latest.current.roasted);
+      },
+      () => {
+        paintBack(backCanvas, font);
+        backTex.needsUpdate = true;
+      },
+    ];
 
     let w = 0, h = 0;
     const resize = () => {
@@ -365,8 +387,9 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     );
 
     const start = performance.now();
+    const queue = pace(renderer.getContext());
     const frame = () => {
-      if (!visible || (scrolling() && !dragging && Math.abs(rot.vel) < 0.001 && !gsap.isTweening(rot))) return;
+      if (!visible || (scrolling() && !dragging && Math.abs(rot.vel) < 0.001 && !gsap.isTweening(rot)) || queue.behind()) return;
       const t = (performance.now() - start) / 1000;
       if (!dragging) {
         rot.y += rot.vel;
@@ -381,6 +404,7 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
       pivot.rotation.y = rot.y + rot.spin;
       pivot.position.y = reduce ? 0 : Math.sin(t * 0.8) * 0.012;
       renderer.render(scene, camera);
+      queue.sent();
     };
     gsap.ticker.add(frame);
 
@@ -413,7 +437,7 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
       },
     };
 
-    const unprepare = prepare(renderer, scene, camera, () => io.observe(canvas));
+    const unprepare = prepare(renderer, scene, camera, () => io.observe(canvas), { room: new RoomEnvironment(), sigma: 0.04, jobs });
 
     return () => {
       unprepare();
@@ -433,12 +457,12 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
           });
         }
       });
-      crinkle.dispose();
+      dents.dispose();
       scene.environment?.dispose();
       renderer.dispose();
       api.current = null;
     };
-  }, []);
+  }), []);
 
   useEffect(() => {
     latest.current = { bean, roasted };

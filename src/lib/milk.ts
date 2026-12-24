@@ -146,8 +146,13 @@ export function milkSurface(renderer: THREE.WebGLRenderer, radius: number) {
   };
   const crema = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false });
   const brew = new THREE.ShaderMaterial({ vertexShader: SHEET, fragmentShader: CREMA, depthTest: false });
-  stamp(brew, crema);
-  brew.dispose();
+  // Ask for the shaders now, so they're ready by the time anything is poured
+  for (const [mat, to] of [[brew, crema], [flow, next], [copy, now]] as const) {
+    sheet.material = mat;
+    renderer.setRenderTarget(to);
+    renderer.compile(scene, eye);
+  }
+  renderer.setRenderTarget(null);
 
   const look = {
     uMilk: { value: now.texture },
@@ -208,6 +213,20 @@ float milkAt(vec2 p){ vec4 m=texture2D(uMilk,p*.5+.5); return max(m.r,m.a*uOurs)
     mesh,
     look,
     clear,
+    /** Draw the coffee itself. Once, before the first look at the cup. */
+    brew() {
+      stamp(brew, crema);
+      renderer.setRenderTarget(null);
+    },
+    /** Pour nothing, a dot in size, so the first real pour doesn't stop to set things up. */
+    practise() {
+      for (const t of [now, next]) t.scissor.set(0, 0, 1, 1);
+      flow.uniforms.uWas.value = now.texture;
+      stamp(flow, next);
+      copy.uniforms.uWas.value = next.texture;
+      stamp(copy, now);
+      renderer.setRenderTarget(null);
+    },
     /** Pour dabs `from` up to `to`. `ours` marks the bar's own leaf. */
     pour(dabs: Dab[], from: number, to: number, ours: boolean) {
       flow.uniforms.uOurs.value = ours ? 1 : 0;
@@ -234,7 +253,7 @@ float milkAt(vec2 p){ vec4 m=texture2D(uMilk,p*.5+.5); return max(m.r,m.a*uOurs)
       renderer.setRenderTarget(null);
     },
     dispose() {
-      for (const d of [now, next, crema, flow, copy, sheet.geometry, geo, mat]) d.dispose();
+      for (const d of [now, next, crema, brew, flow, copy, sheet.geometry, geo, mat]) d.dispose();
     },
   };
 }

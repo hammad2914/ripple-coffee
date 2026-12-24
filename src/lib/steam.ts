@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cup, disposeAll, prepare, put, studio } from "./cup";
 import { prefersReducedMotion } from "./gsap";
-import { card, cardTimed } from "./motion";
+import { card, cardTimed, caughtUp, working } from "./motion";
 
 /*
  * Steam that writes. A small wind simulation carries a cloud up from the cup; while a word is held, the cloud is
@@ -10,7 +10,7 @@ import { card, cardTimed } from "./motion";
 
 type Parts = { root: HTMLElement; cupCanvas: HTMLCanvasElement; steamCanvas: HTMLCanvasElement; field: HTMLInputElement; lines: string[]; top: string; bottom: string };
 type Grid = { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number };
-type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>; body: string };
 
 const NOISE = `float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}`;
@@ -63,7 +63,7 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
   const backdrop = new THREE.CanvasTexture(sky);
   backdrop.colorSpace = THREE.SRGBColorSpace;
   scene.background = backdrop;
-  studio(renderer, scene, "#4a5784", [
+  const room = studio("#4a5784", [
     { at: [-10, 6, 5], size: [6, 12], power: 5, color: "#ffe2c0" },
     { at: [11, 3, 2], size: [3, 12], power: 4, color: "#c6d2ff" },
     { at: [0, 10, 0], size: [12, 8], power: 1.6 },
@@ -72,9 +72,9 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
   const lamp = new THREE.DirectionalLight("#ffdcb0", 2.3);
   lamp.position.set(-18, 22, 12);
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(2048, 2048);
+  lamp.shadow.mapSize.set(1024, 1024);
   Object.assign(lamp.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 80 });
-  lamp.shadow.radius = 7;
+  lamp.shadow.radius = 3.5;
   lamp.shadow.normalBias = 0.05;
   lamp.shadow.bias = -0.0004;
   scene.add(lamp);
@@ -127,9 +127,11 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
     };
   }
   const gl = ctx;
+  let dead = false;
 
-  const program = (body: string): Program => {
-    const p = gl.createProgram();
+  const late = gl.getExtension("KHR_parallel_shader_compile");
+  const program = (body: string): Program => ({ p: gl.createProgram(), u: {}, body });
+  const link = ({ p, body }: Program) => {
     const frag = `#version 300 es\nprecision highp float; in vec2 v; out vec4 o; uniform float A,dt,T; uniform vec2 px; uniform vec4 R;\n${NOISE}\n${body}`;
     for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, frag]] as const) {
       const s = gl.createShader(type)!;
@@ -139,12 +141,15 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
       gl.deleteShader(s);
     }
     gl.linkProgram(p);
-    const u: Program["u"] = {};
+  };
+  /** Look up a program's settings. The page waits for the graphics card here, so only once it says it's done. */
+  const learn = async ({ p, u }: Program) => {
+    while (late && !dead && !gl.getProgramParameter(p, late.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 30));
+    if (dead) return;
     for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
       const name = gl.getActiveUniform(p, i)!.name;
       u[name] = gl.getUniformLocation(p, name);
     }
-    return { p, u };
   };
   const wind = program(WIND), divergence = program(DIVERGENCE), pressure = program(PRESSURE), gradient = program(GRADIENT), cloud = program(CLOUD), show = program(SHOW);
 
@@ -162,6 +167,28 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     return { t, f, w, h };
+  };
+  /** Build the programs one after another and draw a dot with each, so the card never has a long queue of them. */
+  const build = async () => {
+    working(1);
+    const dots = [grid(2, 2, gl.RG16F, gl.RG), grid(2, 2, gl.R16F, gl.RED)];
+    for (const one of [wind, divergence, pressure, gradient, cloud, show]) {
+      if (dead) break;
+      link(one);
+      await learn(one);
+      if (dead) break;
+      gl.useProgram(one.p);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, one === show ? null : dots[one === wind || one === gradient ? 0 : 1].f);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.viewport(0, 0, 1, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      await caughtUp(gl);
+    }
+    for (const g of dots) {
+      gl.deleteTexture(g.t);
+      gl.deleteFramebuffer(g.f);
+    }
+    working(-1);
   };
   let V: Grid[] = [], D: Grid[] = [], Q: Grid[] = [], B: Grid | null = null;
   const letterTex = gl.createTexture();
@@ -338,7 +365,7 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
     was = { x, y, t };
   }, { signal: off.signal });
 
-  let raf = 0, last = 0, near = false, dead = false, resizing: ReturnType<typeof setTimeout> | undefined;
+  let raf = 0, last = 0, near = false, resizing: ReturnType<typeof setTimeout> | undefined;
   const loop = (t: number) => {
     raf = near ? requestAnimationFrame(loop) : 0;
     step(Math.min(0.033, Math.max(0.004, (t - (last || t - 16)) / 1000)));
@@ -365,11 +392,13 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
     ready = true;
   });
 
+  cupCanvas.style.visibility = "hidden"; // until the cup is drawn
   let unprepare = () => {};
-  const cupReady = new Promise<void>((done) => (unprepare = prepare(renderer, scene, camera, done)));
-  void Promise.all([cupReady, cardTimed, Promise.race([document.fonts.load(`400 100px ${font}`), new Promise((r) => setTimeout(r, 2500))])]).then(() => {
+  const cupReady = new Promise<void>((done) => (unprepare = prepare(renderer, scene, camera, done, { room })));
+  void Promise.all([cupReady.then(build), cardTimed, Promise.race([document.fonts.load(`400 100px ${font}`), new Promise((r) => setTimeout(r, 2500))])]).then(() => {
     if (dead) return;
     size();
+    cupCanvas.style.visibility = "";
     ro.observe(root);
     early.observe(root);
     seen.observe(root);

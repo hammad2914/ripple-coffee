@@ -187,7 +187,7 @@ export function mountSundial({ root, canvas, title, drink, status, hint, back, s
   renderer.shadowMap.autoUpdate = false; // only redrawn when the light moves
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(22, 1, 5, 400);
-  studio(renderer, scene, "#a9a3ab", [
+  const room = studio("#a9a3ab", [
     { at: [-12, 6, -2], size: [5, 10], power: 3 },
     { at: [6, 10, 6], size: [9, 6], power: 1.4 },
     { at: [9, 3, -8], size: [4, 9], power: 1.6 },
@@ -522,7 +522,7 @@ void main(){ float y=v.y, x=v.x-.5; x+=(n(vec2(y*2.2-uT*.42,3.))-.5)*.34*y;
   void Promise.race([document.fonts.load(`500 116px ${font}`), new Promise((r) => setTimeout(r, 2500))]).then(() => {
     if (dead) return;
     addNumbers();
-    unprepare = prepare(renderer, scene, camera, begin);
+    unprepare = prepare(renderer, scene, camera, begin, { room, first: true });
     if (calm)
       timer = setInterval(() => {
         if (goal !== null) return;

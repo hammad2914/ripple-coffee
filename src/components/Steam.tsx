@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { inTurn } from "@/lib/motion";
 import { mountSteam } from "@/lib/steam";
 
 const LINES = ["See you soon", "Sit a while", "It’s still hot"];
@@ -14,7 +15,7 @@ export default function Steam() {
 
   useEffect(
     () =>
-      mountSteam({
+      inTurn(root.current!, () => mountSteam({
         root: root.current!,
         cupCanvas: cup.current!,
         steamCanvas: steam.current!,
@@ -22,7 +23,7 @@ export default function Steam() {
         lines: LINES,
         top: "#2c3a6e",
         bottom: "#161d3a",
-      }),
+      })),
     [],
   );
 

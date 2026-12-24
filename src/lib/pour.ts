@@ -19,7 +19,7 @@ const TOP = 5.72; // coffee height
 const EYE = 64; // how far up we look from
 const SMALL = 0.56; // the jug against the cup: any bigger and it hides the drawing
 const JUG = 5; // jug height, before that
-const HASH = "#cup=";
+export const HASH = "#cup=";
 const BAR = 64; // height of the bar across the top of the page
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -64,7 +64,7 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  studio(renderer, scene, "#b8a894", [
+  const room = studio("#b8a894", [
     { at: [-8, 9, -3], size: [6, 9], power: 3 },
     { at: [7, 9, 4], size: [5, 6], power: 1.5 },
     { at: [3, 10, -7], size: [4, 9], power: 0.12 },
@@ -426,7 +426,7 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
     ready = true;
     if (stage === "gift") open();
   };
-  const unprepare = prepare(renderer, scene, camera, () => void cardTimed.then(begin));
+  const unprepare = prepare(renderer, scene, camera, () => void cardTimed.then(begin), { room, last: [milk.brew, milk.practise] });
 
   open();
 
