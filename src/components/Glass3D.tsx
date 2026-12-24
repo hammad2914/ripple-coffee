@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
+import { scrolling } from "@/lib/motion";
 
 export type Pour = { name: string; ml: number; color: string; foam?: boolean };
 export type Recipe = { id: string; layers: Pour[]; ice?: boolean };
@@ -305,7 +306,7 @@ export default function Glass3D({
     let gx = sideRef.current === "right" ? -2.4 : 2.4;
     const start = performance.now();
     const frame = () => {
-      if (!visible) return;
+      if (!visible || (scrolling() && !tl?.isActive())) return;
       const t = (performance.now() - start) / 1000;
       mouse.x += (mouse.tx - mouse.x) * 0.05;
       mouse.y += (mouse.ty - mouse.y) * 0.05;
@@ -480,7 +481,12 @@ export default function Glass3D({
     api.current.setRecipe(latest.current);
     mounted.current = true;
 
-    const unprepare = prepare(renderer, scene, camera, () => io.observe(canvas));
+    const unprepare = prepare(renderer, scene, camera, () => {
+      io.observe(canvas);
+      // Anything poured while the glass was still getting ready went unseen, so pour it again
+      const r = canvas.getBoundingClientRect();
+      if (r.top < window.innerHeight && r.bottom > 0) api.current?.setRecipe(latest.current, true);
+    });
 
     return () => {
       unprepare();

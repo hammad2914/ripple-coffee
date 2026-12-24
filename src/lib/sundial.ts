@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { cup, disposeAll, put, studio, tube } from "./cup";
+import { cup, disposeAll, prepare, put, studio, tube } from "./cup";
 import { bars, drinks, formatPKR } from "./data";
 import { karachiNow } from "./hours";
 import { prefersReducedMotion } from "./gsap";
+import { scrolling, sharpness, timedCard } from "./motion";
 
 /*
  * A cup that tells the time. Its shadow and spoon point at the hour in Lahore, on a dial of all 24 hours,
@@ -235,8 +236,8 @@ export function mountSundial({ root, canvas, title, drink, status, hint, back, s
       Object.assign(s.uniforms, shade);
       s.fragmentShader =
         `uniform sampler2D uLeaf; uniform float uAmt,uBreeze;
-float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53+1.)); q+=.006*sin(q.yx*21.+uBreeze*1.1);
-  float a=texture2D(uLeaf,q).r, b=texture2D(uLeaf,q.yx*.8+.37+.014*sin(uBreeze*.41)).r; return 1.-uAmt*clamp(a+b*.8,0.,1.); }
+float leafShade(vec2 q){ q=q*1.35+vec2(.032*sin(uBreeze*.8),.026*sin(uBreeze*.61+1.)); q+=.009*sin(q.yx*21.+uBreeze*1.5);
+  float a=texture2D(uLeaf,q).r, b=texture2D(uLeaf,q.yx*.8+.37+.034*sin(uBreeze*.47)).r; return 1.-uAmt*clamp(a+b*.8,0.,1.); }
 ` +
         s.fragmentShader.replace(
           "#include <lights_fragment_begin>",
@@ -248,6 +249,28 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
     };
     m.customProgramCacheKey = () => `leafy-${m.type}-${o === mug.art.mesh}`;
   });
+
+  // Steam off the coffee: one small sheet that always faces the camera
+  const steam = new THREE.Mesh(
+    new THREE.PlaneGeometry(8, 15),
+    new THREE.ShaderMaterial({
+      uniforms: { uT: time },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: "varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+      fragmentShader: `varying vec2 v; uniform float uT;
+float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+void main(){ float y=v.y, x=v.x-.5; x+=(n(vec2(y*2.2-uT*.42,3.))-.5)*.34*y;
+  float w=.13+.2*y, body=exp(-x*x/(w*w)), curl=n(vec2(x*7./(.5+y)+n(vec2(y*3.-uT*.6,uT*.1))*1.6,y*3.4-uT*.75));
+  float a=body*smoothstep(.42,.85,curl)*smoothstep(0.,.14,y)*smoothstep(1.,.35,y);
+  gl_FragColor=vec4(1.,.99,.97,a*.85); }`,
+    }),
+  );
+  steam.renderOrder = 5;
+  scene.add(steam);
 
   // Numbers and the quarter-hour dots between them
   const nums: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
@@ -303,12 +326,14 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
     camera.position.set(look.x, d * 0.86, look.z + d * 0.51);
     camera.lookAt(look);
     camera.updateMatrixWorld();
+    steam.quaternion.copy(camera.quaternion);
+    steam.position.set(0, 6.9, 0).addScaledVector(spot.set(0, 1, 0).applyQuaternion(camera.quaternion), 6.6);
   };
 
   /** Numbers step aside where there are words. */
   const clearWords = () => {
     const c = canvas.getBoundingClientRect();
-    const boxes = [title, side, ...document.querySelectorAll("header a")].map((e) => e.getBoundingClientRect());
+    const boxes = [title, side, ...document.querySelectorAll("header")].map((e) => e.getBoundingClientRect());
     const k = H / 900;
     const free = (x: number, z: number, pad: number) => {
       spot.set(x, 0, z).project(camera);
@@ -373,7 +398,7 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
     W = canvas.clientWidth || 1;
     H = canvas.clientHeight || 1;
     tall = W <= H;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * scale);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * scale * sharpness(W, H));
     renderer.setSize(W, H, false);
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
@@ -427,14 +452,14 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
     }
   }, on);
 
-  let raf = 0, timer: ReturnType<typeof setInterval> | undefined, visible = true, last = 0, start: number | null = null, rest = 0, slow = 0, counted = 0, dead = false;
+  let raf = 0, timer: ReturnType<typeof setInterval> | undefined, visible = true, away = false, last = 0, played = 0, rest = 0, slow = 0, counted = 0, dead = false;
   const loop = (t: number) => {
     raf = visible ? requestAnimationFrame(loop) : 0;
     const raw = t - (last || t), dt = Math.min(0.05, raw / 1000);
     last = t;
-    start ??= t;
     time.value += dt;
-    const opening = (t - start) / 2800;
+    played += dt; // counted in frames that were really shown, so a slow start can't swallow the opening
+    const opening = played / 3;
     if (opening < 1 && goal === null) cur = began + 6 * (1 - Math.pow(1 - opening, 3)); // sweep from this morning to now
     else {
       let d = (goal ?? now()) - cur;
@@ -449,7 +474,7 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
     const pour = clamp(0.04 + (time.value - pouredAt) / 1.7);
     mug.art.pour.value = pour;
     rest = moved || pour < 1 || grip !== null ? 0 : rest + 1;
-    if (rest < 12 || rest % 2) renderer.render(scene, camera); // when only leaves are moving, half the frames are plenty
+    if (rest < 12 || (rest % 2 && !scrolling())) renderer.render(scene, camera); // when only leaves are moving, half the frames are plenty
     if (raw > 200) slow = counted = 0;
     else {
       counted++;
@@ -467,21 +492,37 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
   const io = new IntersectionObserver((all) => {
     const e = all.at(-1)!; // several can arrive at once; the newest is the truth
     visible = e.isIntersecting;
+    // Scrolled past, it hands its memory back to the graphics card
+    if (!visible) renderer.setSize(2, 2, false);
+    else if (away) size();
+    away = !visible;
     if (visible && !raf && !calm && nums.length) {
       last = 0;
       slow = counted = 0;
       raf = requestAnimationFrame(loop);
     }
   }, { rootMargin: "-2px" }); // merely touching the screen edge is not in view
-  const ro = new ResizeObserver(size);
+  const ro = new ResizeObserver(() => {
+    if (!away && (canvas.clientWidth !== W || canvas.clientHeight !== H)) size();
+  });
+  let unprepare = () => {};
+  const begin = () => {
+    size();
+    const from = performance.now();
+    renderer.render(scene, camera);
+    const gl = renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits until the card has really finished
+    timedCard(performance.now() - from);
+    if (sharpness(W, H) < 1) size();
+    ro.observe(canvas);
+    io.observe(canvas);
+    root.setAttribute("data-ready", "");
+  };
 
   void Promise.race([document.fonts.load(`500 116px ${font}`), new Promise((r) => setTimeout(r, 2500))]).then(() => {
     if (dead) return;
     addNumbers();
-    ro.observe(canvas);
-    io.observe(canvas);
-    size();
-    root.setAttribute("data-ready", "");
+    unprepare = prepare(renderer, scene, camera, begin);
     if (calm)
       timer = setInterval(() => {
         if (goal !== null) return;
@@ -492,6 +533,7 @@ float leafShade(vec2 q){ q=q*1.35+vec2(.012*sin(uBreeze*.7),.010*sin(uBreeze*.53
 
   return () => {
     dead = true;
+    unprepare();
     cancelAnimationFrame(raf);
     clearInterval(timer);
     off.abort();

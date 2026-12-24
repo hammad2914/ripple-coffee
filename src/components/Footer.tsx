@@ -57,7 +57,7 @@ export default function Footer() {
   return (
     <footer className="bg-midnight text-pale">
       <Steam />
-      <div data-wall="#161d3a" data-ink="light" className="gutter pb-10 pt-20">
+      <div className="gutter pb-10 pt-20">
         <p className="display max-w-[17em] text-[clamp(1.9rem,3.6vw,3.3rem)] leading-[1.08]" aria-live="polite">
           {now ? liveLine(now) : " "}
         </p>

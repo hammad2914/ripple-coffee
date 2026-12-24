@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Bag3D from "./Bag3D";
 import { bars, brand, formatPKR, grinds, lastRoastDay, shopBeans } from "@/lib/data";
-import { gsap, useGSAP, prefersReducedMotion } from "@/lib/gsap";
+import { arrive, gsap, prefersReducedMotion, useGSAP } from "@/lib/gsap";
 
 /** "jasmine, bergamot and white peach" */
 const tasting = (notes: string[]) => `${notes.slice(0, -1).join(", ")} and ${notes.at(-1)}`.toLowerCase();
@@ -31,6 +31,15 @@ export default function Shop() {
     { scope: root, dependencies: [sel] },
   );
 
+  useGSAP(
+    () => {
+      if (prefersReducedMotion()) return;
+      const title = gsap.from("[data-rise]", { yPercent: 115, duration: 1.1, ease: "expo.out", paused: true });
+      return arrive(root.current!, 62, () => title.play());
+    },
+    { scope: root },
+  );
+
   const b = shopBeans[sel];
   const g = grinds[grind];
   const bar = bars[pickup];
@@ -40,8 +49,12 @@ export default function Shop() {
   const chip = (on: boolean) => `pill ${on ? "pill--full" : ""}`;
 
   return (
-    <section ref={root} id="beans" data-wall="#dcb3ab" className="gutter bg-dusk pb-24 pt-28 md:pb-32">
-      <h2 className="display text-[clamp(2.9rem,7.4vw,7rem)]">Take some home.</h2>
+    <section ref={root} id="beans" className="gutter bg-dusk pb-24 pt-28 md:pb-32">
+      <h2 className="display -mb-[0.2em] overflow-hidden pb-[0.2em] text-[clamp(2.9rem,7.4vw,7rem)]">
+        <span data-rise className="block">
+          Take some home.
+        </span>
+      </h2>
       <p className="mt-6 max-w-[34em] text-[18px] leading-[1.5]">Roasted on Tuesdays and Fridays, bagged the same afternoon, and ground for whatever you brew with.</p>
 
       <div className="mt-12 grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">

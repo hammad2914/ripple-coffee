@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as MLMap, Marker as MLMarker, LngLatBoundsLike } from "maplibre-gl";
 import { bars } from "@/lib/data";
 import { barStatus, karachiNow, type KarachiNow } from "@/lib/hours";
-import { gsap, useGSAP } from "@/lib/gsap";
+import { arrive, gsap, prefersReducedMotion, useGSAP } from "@/lib/gsap";
 
 const LAND = "#1d2850";
 
@@ -74,6 +74,7 @@ export default function Locations() {
   const map = useRef<MLMap | null>(null);
   const markers = useRef<MLMarker[]>([]);
   const orbit = useRef<number | null>(null);
+  const arrived = useRef(false); // has the opening flight been seen
   const [active, setActive] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState<KarachiNow | null>(null);
@@ -126,7 +127,6 @@ export default function Locations() {
           scrollZoom: false,
           dragPan: !coarse,
           cooperativeGestures: coarse,
-          canvasContextAttributes: { antialias: true },
         });
         map.current = m;
         m.on("style.load", () => paintMap(m));
@@ -175,8 +175,24 @@ export default function Locations() {
         [Math.min(...lngs), Math.min(...lats)],
         [Math.max(...lngs), Math.max(...lats)],
       ];
-      m.fitBounds(bounds, { padding, pitch: 45, bearing: -18, duration: inView() ? 2200 : 0, essential: true });
-      return;
+      const overview = (duration: number) => m.fitBounds(bounds, { padding, pitch: 45, bearing: -18, duration, essential: true });
+      if (arrived.current || prefersReducedMotion()) {
+        overview(inView() && !prefersReducedMotion() ? 2200 : 0);
+        return;
+      }
+      // Wait high above the city, and come down to the three bars when someone is there to see it
+      m.jumpTo({ zoom: 10.2, pitch: 0, bearing: 14 });
+      const io = new IntersectionObserver(
+        (seen) => {
+          if (!seen.at(-1)!.isIntersecting) return;
+          io.disconnect();
+          arrived.current = true;
+          overview(2800);
+        },
+        { threshold: 0.35 },
+      );
+      io.observe(mapEl.current!);
+      return () => io.disconnect();
     }
     const b = bars[active];
     m.flyTo({
@@ -208,13 +224,9 @@ export default function Locations() {
 
   useGSAP(
     () => {
-      gsap.from("[data-loc-panel]", {
-        y: 40,
-        autoAlpha: 0,
-        duration: 1.2,
-        ease: "expo.out",
-        scrollTrigger: { trigger: root.current, start: "top 60%" },
-      });
+      if (prefersReducedMotion()) return;
+      const panel = gsap.from("[data-loc-panel]", { y: 40, autoAlpha: 0, duration: 1.2, ease: "expo.out", paused: true });
+      return arrive(root.current!, 60, () => panel.play());
     },
     { scope: root },
   );
@@ -223,7 +235,7 @@ export default function Locations() {
   const st = (i: number) => (now ? barStatus(bars[i], now) : null);
 
   return (
-    <section ref={root} id="locations" data-wall="#1d2850" data-ink="light" className="relative bg-night text-pale lg:h-svh lg:min-h-[720px]">
+    <section ref={root} id="locations" className="relative bg-night text-pale lg:h-svh lg:min-h-[720px]">
       <div className="relative h-[62svh] lg:absolute lg:inset-0 lg:h-auto">
         <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}>
           <div ref={mapEl} className="h-full w-full" />

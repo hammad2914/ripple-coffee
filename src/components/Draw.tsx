@@ -54,7 +54,7 @@ export default function Draw() {
   };
 
   return (
-    <section ref={root} id="draw" data-wall={WALL} data-open className="draw" style={{ background: WALL }}>
+    <section ref={root} id="draw" className="draw" style={{ background: WALL }}>
       <canvas ref={still} aria-hidden />
       <canvas ref={canvas} aria-hidden />
       <div ref={area} tabIndex={0} role="application" aria-label="A cup of coffee to draw on. The arrow keys move the milk jug, and holding space pours." className="draw__area" />

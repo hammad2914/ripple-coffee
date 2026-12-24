@@ -3,7 +3,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import Glass3D from "./Glass3D";
 import { drinks, formatPKR, type Drink } from "@/lib/data";
-import { ScrollTrigger, useGSAP } from "@/lib/gsap";
+import { arrive, gsap, prefersReducedMotion, useGSAP } from "@/lib/gsap";
 
 // Wide screens keep the glass beside the list; narrow ones open it under the tapped drink.
 const WIDE = "(min-width: 900px)";
@@ -26,7 +26,12 @@ export default function Menu() {
   // Pour the first drink as the menu arrives, so the glass doesn't just sit there full
   useGSAP(
     () => {
-      ScrollTrigger.create({ trigger: root.current, start: "top 55%", once: true, onEnter: () => setReplay((n) => n + 1) });
+      // The names come up one after another, like a board being filled in
+      const names = prefersReducedMotion() ? null : gsap.from("[data-rise]", { yPercent: 115, duration: 1, stagger: 0.07, ease: "expo.out", paused: true });
+      return arrive(root.current!, 58, () => {
+        names?.play();
+        setReplay((n) => n + 1);
+      });
     },
     { scope: root },
   );
@@ -34,7 +39,7 @@ export default function Menu() {
   const d = drinks[sel];
 
   return (
-    <section ref={root} id="menu" data-wall="#c2cbb1" className="gutter bg-noon pb-20 pt-24 md:pb-24">
+    <section ref={root} id="menu" className="gutter bg-noon pb-20 pt-24 md:pb-24">
       <div className="flex flex-wrap items-baseline justify-between gap-x-12 gap-y-2 text-[18px]">
         <h2 className="font-semibold">The menu</h2>
         <p>Oat or almond milk on request. Prices include tax.</p>
@@ -59,7 +64,11 @@ export default function Menu() {
                   }}
                   className={`flex w-full cursor-pointer items-baseline justify-between gap-6 text-left transition-opacity duration-300 ${on || (!wide && open === null) ? "" : "opacity-65"}`}
                 >
-                  <span className="display text-[clamp(2.1rem,min(6vw,8.1svh),5.6rem)] leading-[1.12]">{drink.id}</span>
+                  <span className="display -mb-[0.12em] overflow-hidden pb-[0.12em] text-[clamp(2.1rem,min(6vw,8.1svh),5.6rem)] leading-[1.12]">
+                    <span data-rise className="block">
+                      {drink.id}
+                    </span>
+                  </span>
                   <span className="shrink-0 text-[clamp(1.05rem,1.6vw,1.45rem)] tabular-nums">{formatPKR(drink.price)}</span>
                 </button>
                 {!wide && on && (

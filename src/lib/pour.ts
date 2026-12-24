@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { cup, disposeAll, prepare, put, studio, tube } from "./cup";
 import { prefersReducedMotion } from "./gsap";
+import { cardTimed, sharpness } from "./motion";
 import { dab, fromCode, JUGFUL, leaf, milkSurface, STEP, toCode, type Dab } from "./milk";
 
 /*
@@ -19,6 +20,7 @@ const EYE = 64; // how far up we look from
 const SMALL = 0.56; // the jug against the cup: any bigger and it hides the drawing
 const JUG = 5; // jug height, before that
 const HASH = "#cup=";
+const BAR = 64; // height of the bar across the top of the page
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 
@@ -144,14 +146,15 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     renderer.setSize(W, H, false);
     const tall = W / H < 1;
-    const r = tall ? Math.min(W * 0.468, (H - 262 - Math.min(W * 0.13, 84)) / 2.16) : Math.min(H * 0.435, W * 0.285);
-    const cx = W / 2, cy = tall ? r * 1.07 + 74 : H * 0.478;
+    const r = tall ? Math.min(W * 0.468, (H - 262 - Math.min(W * 0.13, 84)) / 2.16) : Math.min((H - BAR) * 0.435, W * 0.285);
+    const cx = W / 2, cy = tall ? r * 1.07 + 74 : BAR + (H - BAR) * 0.492;
     frame(W, H, cx, cy, r);
     still.width = canvas.width;
     still.height = canvas.height;
     drawStill(still.getContext("2d")!);
-    if (scale < 1) {
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * scale);
+    const fine = scale * sharpness(W, H);
+    if (fine < 1) {
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * fine);
       renderer.setSize(W, H, false);
     }
     Object.assign(area.style, { left: `${cx - r}px`, top: `${cy - r}px`, width: `${r * 2}px`, height: `${r * 2}px` });
@@ -407,13 +410,14 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
     }
     if (visible) wake();
   }, { rootMargin: "-2px", threshold: [0, 0.55] });
-  let was = "";
+  let was = "", gone = false;
   const ro = new ResizeObserver(() => {
     const now = `${root.clientWidth}x${root.clientHeight}`;
     if (now !== was) lay();
     was = now;
   });
-  const unprepare = prepare(renderer, scene, camera, () => {
+  const begin = () => {
+    if (gone) return;
     lay();
     was = `${W}x${H}`;
     renderer.render(scene, camera);
@@ -421,7 +425,8 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
     io.observe(root);
     ready = true;
     if (stage === "gift") open();
-  });
+  };
+  const unprepare = prepare(renderer, scene, camera, () => void cardTimed.then(begin));
 
   open();
 
@@ -462,6 +467,7 @@ export function mountPour({ root, canvas, still, area, wall, onStage }: Parts) {
       return new Promise<Blob | null>((done) => card.toBlob(done, "image/png"));
     },
     dispose() {
+      gone = true;
       cancelAnimationFrame(raf);
       unprepare();
       visible = false;

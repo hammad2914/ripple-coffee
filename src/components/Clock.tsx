@@ -30,7 +30,7 @@ export default function Clock() {
   );
 
   return (
-    <section ref={root} id="top" data-wall="clear" data-ink="dark" className="clock">
+    <section ref={root} id="top" data-ink="dark" className="clock">
       <canvas ref={canvas} tabIndex={0} role="slider" aria-label="Time of day" aria-valuemin={0} aria-valuemax={1439} aria-valuenow={0} />
       <i className="clock__focus" aria-hidden />
       {/* Rewritten with the real time as soon as the page is running */}

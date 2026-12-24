@@ -6,6 +6,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { ShopBean } from "@/lib/data";
 import { prepare } from "@/lib/cup";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
+import { scrolling } from "@/lib/motion";
 
 /*
  * A 250 g stand-up coffee pouch: a dense box bent into shape (pillowed faces, a pinched and crimped top seal,
@@ -327,6 +328,7 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
 
     // Rotation: idle sway, drag to spin with momentum, full turn when the origin changes
     const reduce = prefersReducedMotion();
+    const TURN = Math.PI * 2;
     const rot = { y: -0.35, vel: 0, spin: 0 };
     let dragging = false, lastX = 0, lastInput = -1e9;
     const down = (e: PointerEvent) => {
@@ -350,11 +352,21 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
     wrapEl.addEventListener("pointercancel", up);
 
     let visible = false;
-    const io = new IntersectionObserver((seen) => (visible = seen.at(-1)!.isIntersecting), { rootMargin: "-2px" }); // merely touching the screen edge is not in view
+    let greeted = reduce;
+    const io = new IntersectionObserver(
+      (seen) => {
+        const e = seen.at(-1)!;
+        visible = e.isIntersecting;
+        if (greeted || e.intersectionRatio < 0.5) return;
+        greeted = true;
+        gsap.fromTo(rot, { spin: -TURN }, { spin: 0, duration: 1.8, ease: "power3.out" }); // turns once to face you as you arrive
+      },
+      { rootMargin: "-2px", threshold: [0, 0.5] }, // merely touching the screen edge is not in view
+    );
 
     const start = performance.now();
     const frame = () => {
-      if (!visible) return;
+      if (!visible || (scrolling() && !dragging && Math.abs(rot.vel) < 0.001 && !gsap.isTweening(rot))) return;
       const t = (performance.now() - start) / 1000;
       if (!dragging) {
         rot.y += rot.vel;
@@ -387,7 +399,8 @@ export default function Bag3D({ bean, roasted }: { bean: ShopBean; roasted: stri
         // Spin a full turn; swap the label while its back is to you
         let swapped = false;
         gsap.to(rot, {
-          spin: rot.spin + Math.PI * 2,
+          spin: (Math.ceil(rot.spin / TURN - 1e-6) + 1) * TURN,
+          overwrite: true,
           duration: 1.3,
           ease: "power3.inOut",
           onUpdate() {

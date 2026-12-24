@@ -27,7 +27,7 @@ export default function Steam() {
   );
 
   return (
-    <div ref={root} data-wall="#2c3a6e" data-wall-end="#161d3a" data-ink="light" className="steam">
+    <div ref={root} className="steam">
       <canvas ref={cup} aria-hidden />
       <canvas ref={steam} aria-hidden />
       <h2 className="steam__plain">{LINES[0]}</h2>

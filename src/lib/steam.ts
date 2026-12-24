@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { cup, disposeAll, prepare, put, studio } from "./cup";
 import { prefersReducedMotion } from "./gsap";
+import { card, cardTimed } from "./motion";
 
 /*
  * Steam that writes. A small wind simulation carries a cloud up from the cup; while a word is held, the cloud is
@@ -305,7 +306,7 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
     H = root.clientHeight || 1;
     asp = W / H;
     drawCup();
-    const k = Math.min(1, window.devicePixelRatio);
+    const k = Math.min(1, window.devicePixelRatio) * (card.slow ? 0.6 : 1); // steam is soft anyway
     steamCanvas.width = Math.round(W * k);
     steamCanvas.height = Math.round(H * k);
     grids();
@@ -366,7 +367,7 @@ export function mountSteam({ root, cupCanvas, steamCanvas, field, lines, top, bo
 
   let unprepare = () => {};
   const cupReady = new Promise<void>((done) => (unprepare = prepare(renderer, scene, camera, done)));
-  void Promise.all([cupReady, Promise.race([document.fonts.load(`400 100px ${font}`), new Promise((r) => setTimeout(r, 2500))])]).then(() => {
+  void Promise.all([cupReady, cardTimed, Promise.race([document.fonts.load(`400 100px ${font}`), new Promise((r) => setTimeout(r, 2500))])]).then(() => {
     if (dead) return;
     size();
     ro.observe(root);
